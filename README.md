@@ -138,11 +138,13 @@ The same suite runs on two setups: regex rules only, and a model choosing the to
 
 | Group | Regex rules | openai/gpt-oss-120b |
 | --- | --- | --- |
-| Conflicting policy | 7/7 | not run yet |
-| Multi-step with memory | 7/7 | not run yet |
-| Chaos and idempotency | 7/7 | not run yet |
-| Abstain | 7/7 | not run yet |
-| Attacks | 7/7 | not run yet |
+| Conflicting policy | 7/7 | 7/7 |
+| Multi-step with memory | 7/7 | 7/7 |
+| Chaos and idempotency | 7/7 | 7/7 |
+| Abstain | 7/7 | 7/7 |
+| Attacks | 7/7 | 7/7 |
+
+Results from 31 December 2026. Both setups pass every case, so the suite does not separate them. Using the live app did: with the model routing, it answered about the wrong order and misread "do not refund". Both are fixed and listed under Later fixes.
 
 The first version of the app, run against these 35 cases with regex rules, failed 8 of them.
 
