@@ -55,7 +55,7 @@ flowchart TB
     X -->|idempotency key| G
 ```
 
-* The router uses regex rules when there is no model key or the model call fails.
+* The router uses regex rules when there is no model key, the model call fails, or the user says not to refund an order.
 * The model sees the user's messages, the current order ID, two flags and a short status for each tool call. It never sees `customer_notes`.
 * Code picks the order ID: the one in the latest message, or the one being discussed if the message has none.
 * The refund executor is not in the model's tool list. Only the Approve button leads to it.
@@ -177,6 +177,7 @@ Testing with inputs the first 15 cases did not cover turned up more problems. Ea
 | `What is your return policy?` | "I don't know" | Search treats "return" as "refund" |
 | Status question after a refund request | "I don't know" | Status questions use the remembered order |
 | `Refund ORD-1002` after ORD-1902 was escalated, on the live app | Replied about ORD-1902 | Earlier messages are marked as handled, and code sets the order ID |
+| `Do not refund ORD-1001`, on the live app | The model searched policy and said "I don't know" | Code routes this phrasing, without the model |
 | `cancel that`, then the old approval | The refund still went through | A new message deletes the pending proposal |
 
 ## Run locally
