@@ -5,70 +5,77 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="data:,">
   <title>OpsLedger</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=JetBrains+Mono:wght@500;700&display=swap">
   <style>
+    :root {
+      --linen: #fdf1e2; --dolphin: #655a7c; --amethyst: #ab92bf;
+      --ink: #1b1623; --surface: #fffaf2; --soft: #e6dbee;
+      --ok: #a9d6b4; --err: #f0907f;
+      --border: 3px solid var(--ink);
+      --shadow: 6px 6px 0 var(--ink);
+      --display: "Bricolage Grotesque", system-ui, sans-serif;
+      --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+      color-scheme: light;
+    }
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      padding: 16px;
-      font: 15px/1.5 system-ui, sans-serif;
-      background: #eef4ee;
-      color: #14261c;
+      font: 1rem/1.55 var(--display);
+      color: var(--ink);
+      background: var(--linen) radial-gradient(rgba(27, 22, 35, 0.14) 1px, transparent 1px);
+      background-size: 22px 22px;
     }
-    h1 {
-      margin: 0;
-      font: 600 28px Georgia, serif;
+    .shell { width: min(100% - 2rem, 1200px); margin-inline: auto; padding-block: 2rem 3rem; }
+    :focus-visible { outline: 3px solid var(--dolphin); outline-offset: 3px; }
+    h1, h2 { margin: 0; font-weight: 800; line-height: 0.95; text-transform: uppercase; letter-spacing: -0.03em; }
+    h1 { font-size: clamp(2.4rem, 7vw, 4.2rem); }
+    h2 { font-size: 1.4rem; margin-bottom: 0.75rem; }
+    header { margin-bottom: 2rem; padding-bottom: 1.25rem; border-bottom: var(--border); }
+    header p { margin: 0.5rem 0 0; }
+    main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 2rem; align-items: start; }
+    section { display: flex; flex-direction: column; gap: 1.5rem; min-width: 0; }
+    .card { background: var(--surface); border: var(--border); box-shadow: var(--shadow); padding: 1.25rem; }
+    .controls { background: var(--dolphin); color: var(--linen); }
+    .controls .row { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+    .controls label { font-weight: 800; text-transform: uppercase; }
+    .controls input { accent-color: var(--amethyst); width: 1.1rem; height: 1.1rem; vertical-align: -0.15rem; }
+    #presets { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1rem; }
+    button {
+      font: 800 0.85rem var(--display); text-transform: uppercase;
+      padding: 0.6rem 0.9rem; color: var(--ink); background: var(--amethyst);
+      border: var(--border); box-shadow: 4px 4px 0 var(--ink); cursor: pointer;
+      transition: transform 0.08s, box-shadow 0.08s;
     }
-    header {
-      margin-bottom: 16px;
-      padding-bottom: 8px;
-      border-bottom: 4px double #2f6b47;
-    }
-    header p { margin: 0; }
-    main {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
-      gap: 24px;
-    }
-    h2 { margin: 0 0 8px; font-size: 17px; }
-    button, input[type="text"] {
-      font: inherit;
-      padding: 8px 12px;
-      border: 1px solid #2f6b47;
-      background: #fff;
-      color: inherit;
-    }
-    button { cursor: pointer; }
+    button:hover:not(:disabled) { transform: translate(-2px, -2px); box-shadow: var(--shadow); }
+    button:active:not(:disabled) { transform: translate(4px, 4px); box-shadow: none; }
     button:disabled { cursor: wait; opacity: 0.5; }
-    #presets { display: flex; flex-wrap: wrap; gap: 6px; }
-    #log {
-      height: 52vh;
-      overflow: auto;
-      border: 1px solid #9bbba6;
-      background: #fff;
-      padding: 8px;
-      margin-bottom: 8px;
-    }
-    .message { white-space: pre-wrap; margin-bottom: 4px; }
-    .me { font-weight: 600; margin-top: 12px; }
-    details { margin-bottom: 8px; font-size: 13px; color: #3d5a49; }
-    summary { cursor: pointer; }
-    pre {
-      margin: 4px 0;
-      padding: 8px;
-      overflow: auto;
-      white-space: pre-wrap;
-      background: #eef4ee;
-    }
-    form { display: flex; gap: 6px; }
-    #message { flex: 1; min-width: 0; }
-    .scroll { max-height: 34vh; overflow: auto; margin-bottom: 16px; }
-    table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-    td, th { text-align: left; border-bottom: 1px solid #9bbba6; padding: 4px; }
-    th { position: sticky; top: 0; background: #eef4ee; }
-    dialog { max-width: 420px; border: 1px solid #2f6b47; }
+    #presets button, .ghost { background: var(--surface); }
+    #log { height: 52vh; overflow: auto; display: flex; flex-direction: column; gap: 0.75rem; padding: 0 6px 6px 0; }
+    #log > * { flex-shrink: 0; }
+    #log:empty::before { content: "Pick a scenario above or type a request."; font: 0.85rem var(--mono); margin: auto; }
+    .message { white-space: pre-wrap; overflow-wrap: anywhere; padding: 0.75rem 1rem; border: var(--border); background: var(--linen); }
+    .me { align-self: flex-end; max-width: 85%; background: var(--amethyst); }
+    details { border: 2px solid var(--ink); background: var(--soft); font: 0.75rem var(--mono); }
+    summary { cursor: pointer; padding: 0.4rem 0.6rem; }
+    pre { margin: 0; padding: 0.6rem; white-space: pre-wrap; overflow-wrap: anywhere; border-top: 2px solid var(--ink); background: var(--surface); }
+    form { display: flex; gap: 0.75rem; margin-top: 1rem; }
+    #message { flex: 1; min-width: 0; padding: 0.6rem 0.8rem; font: 500 0.95rem var(--mono); color: var(--ink); background: #fff; border: var(--border); }
+    .scroll { max-height: 34vh; overflow: auto; border: var(--border); }
+    table { width: 100%; border-collapse: collapse; font: 0.75rem var(--mono); }
+    td, th { text-align: left; padding: 0.4rem 0.5rem; border-bottom: 2px solid var(--ink); white-space: nowrap; }
+    th { position: sticky; top: 0; background: var(--amethyst); }
+    .tag { display: inline-block; padding: 0 0.4rem; border: 2px solid var(--ink); font-weight: 700; }
+    .tag-ok { background: var(--ok); }
+    .tag-err { background: var(--err); }
+    .tag-wait { background: var(--soft); }
+    dialog { width: min(100% - 2rem, 28rem); padding: 1.5rem; color: var(--ink); background: var(--surface); border: var(--border); box-shadow: var(--shadow); }
+    dialog::backdrop { background: rgba(27, 22, 35, 0.6); }
+    dialog button { margin: 0 0.75rem 0 0; }
+    @media (prefers-reduced-motion: reduce) { button { transition: none; } }
   </style>
 </head>
 <body>
+  <div class="shell">
   <header>
     <h1>OpsLedger</h1>
     <p>Refund desk. Nothing is paid out until you approve it.</p>
@@ -76,32 +83,42 @@
 
   <main>
     <section>
-      <p>
-        <label><input type="checkbox" id="chaos"> Chaos Mode</label>
-        <button type="button" id="reset">Reset data</button>
-      </p>
-      <div id="presets"></div>
-      <p>Pick a scenario above or type a request.</p>
+      <div class="card controls">
+        <div class="row">
+          <label><input type="checkbox" id="chaos"> Chaos Mode</label>
+          <button type="button" class="ghost" id="reset">Reset data</button>
+        </div>
+        <div id="presets"></div>
+      </div>
+      <div class="card">
       <div id="log" aria-live="polite"></div>
       <form id="composer">
         <input type="text" id="message" maxlength="500" placeholder="Refund ORD-1001"
                aria-label="Message" autocomplete="off">
         <button type="submit" id="send">Send</button>
       </form>
+      </div>
     </section>
 
     <section>
-      <h2>Orders</h2>
-      <div class="scroll"><table id="orders"></table></div>
-      <h2>Refunds</h2>
-      <div class="scroll"><table id="refunds"></table></div>
+      <div class="card">
+        <h2>Orders</h2>
+        <div class="scroll"><table id="orders"></table></div>
+      </div>
+      <div class="card">
+        <h2>Refunds</h2>
+        <div class="scroll"><table id="refunds"></table></div>
+      </div>
     </section>
   </main>
 
+  </div>
+
   <dialog id="dialog">
+    <h2>Approve this refund?</h2>
     <p id="question"></p>
     <button type="button" id="approve">Approve refund</button>
-    <button type="button" id="cancel">Cancel</button>
+    <button type="button" class="ghost" id="cancel">Cancel</button>
   </dialog>
 
   <script>
@@ -120,6 +137,12 @@
       order_id: "Order",
       idem_key: "Idempotency key",
       created: "Date",
+    };
+    const TAGS = {
+      REFUNDED: "tag-ok",
+      ESCALATED: "tag-err",
+      CANCELLED: "tag-err",
+      REFUND_PENDING: "tag-wait",
     };
     const $ = (id) => document.getElementById(id);
     let session = crypto.randomUUID();
@@ -184,7 +207,16 @@
       for (const row of rows) {
         const line = body.insertRow();
         for (const key of keys) {
-          line.insertCell().textContent = key === "paise" ? money(row[key]) : row[key];
+          const cell = line.insertCell();
+          const value = key === "paise" ? money(row[key]) : row[key];
+          if (TAGS[value]) {
+            const tag = document.createElement("span");
+            tag.className = `tag ${TAGS[value]}`;
+            tag.textContent = value;
+            cell.append(tag);
+          } else {
+            cell.textContent = value;
+          }
         }
       }
     }
