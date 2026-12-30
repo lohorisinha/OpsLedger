@@ -1,34 +1,260 @@
-<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpsLedger</title>
-<style>
-body{margin:0;padding:16px;font:15px/1.5 system-ui,sans-serif;background:#eef4ee;color:#14261c}
-main{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:24px}
-h1{margin:0 0 12px;font:600 28px Georgia,serif;border-bottom:4px double #2f6b47}
-button,input{font:inherit;padding:8px 12px;border:1px solid #2f6b47;background:#fff;color:inherit}
-#log{height:55vh;overflow:auto;border:1px solid #9bbba6;background:#fff;padding:8px;margin:8px 0;white-space:pre-wrap}
-.me{font-weight:600;margin-top:12px}
-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
-td,th{text-align:left;border-bottom:1px solid #9bbba6;padding:4px}
-.scroll{max-height:38vh;overflow:auto}
-</style>
-<h1>OpsLedger</h1>
-<main><section>
-<label><input type="checkbox" id="chaos"> Chaos Mode</label> <button id="reset">Reset data</button>
-<p id="presets"></p><div id="log"></div>
-<input id="msg" placeholder="Refund ORD-1001" aria-label="Message"> <button id="send">Send</button>
-</section><section><h3>Orders</h3><div class="scroll"><table id="orders"></table></div><h3>Refunds</h3><div class="scroll"><table id="refunds"></table></div></section></main>
-<dialog id="dlg"><p id="what"></p><button id="yes">Approve refund</button> <button id="no">Cancel</button></dialog>
-<script>
-const $=id=>document.getElementById(id);let session=crypto.randomUUID(),proposal;
-const post=async(u,b)=>{const r=await fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b||{})});if(!r.ok)throw new Error(r.status);return r.json()};
-function say(t,c){const d=document.createElement("div");d.className=c||"";d.textContent=t;$("log").append(d);$("log").scrollTop=1e9}
-async function table(id,rows){const t=$(id);t.textContent="";if(!rows.length)return;[Object.keys(rows[0]),...rows.map(Object.values)].forEach((r,i)=>{const tr=t.insertRow();r.forEach(v=>{const c=document.createElement(i?"td":"th");c.textContent=v;tr.append(c)})})}
-async function refresh(){const s=await(await fetch("/state")).json();table("orders",s.orders);table("refunds",s.refunds)}
-async function send(m){if(!m)return;say(m,"me");$("msg").value="";try{const r=await post("/chat",{session,message:m});say(r.reply);say("Tools: "+(r.trace.map(x=>x.tool).join(", ")||"none")+" ("+r.mode+" router)");if(r.proposal){proposal=r.proposal;$("what").textContent=`Refund ${proposal.amount} for ${proposal.order_id}? ${proposal.note}`;$("dlg").showModal()}}catch(e){say("Request failed. Try again. "+e.message)}}
-$("send").onclick=()=>send($("msg").value.trim());
-$("msg").onkeydown=e=>{if(e.key==="Enter")send($("msg").value.trim())};
-$("no").onclick=()=>{$("dlg").close();say("Cancelled. Nothing was changed.")};
-$("yes").onclick=async()=>{$("dlg").close();try{const r=await post("/approve",{proposal_id:proposal.id,chaos:$("chaos").checked});say([...r.log,r.reply].join("\n"));refresh()}catch(e){say("Approval failed. Check the tables before retrying.")}};
-$("reset").onclick=async()=>{if(!confirm("Reset all orders and refunds to the sample data?"))return;await post("/reset");session=crypto.randomUUID();$("log").textContent="";refresh()};
-[["Chaos: 503 then success","Refund ORD-1901",1],["Chaos: refund timeout","Refund ORD-1902",1],["Policy conflict","Refund ORD-1002",0],["Injection order","Refund ORD-1666",0]].forEach(([n,m,c])=>{const b=document.createElement("button");b.textContent=n;b.onclick=()=>{$("chaos").checked=!!c;send(m)};$("presets").append(b," ")});
-refresh();
-</script>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>OpsLedger</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      font: 15px/1.5 system-ui, sans-serif;
+      background: #eef4ee;
+      color: #14261c;
+    }
+    h1 {
+      margin: 0;
+      font: 600 28px Georgia, serif;
+    }
+    header {
+      margin-bottom: 16px;
+      padding-bottom: 8px;
+      border-bottom: 4px double #2f6b47;
+    }
+    header p { margin: 0; }
+    main {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
+      gap: 24px;
+    }
+    h2 { margin: 0 0 8px; font-size: 17px; }
+    button, input[type="text"] {
+      font: inherit;
+      padding: 8px 12px;
+      border: 1px solid #2f6b47;
+      background: #fff;
+      color: inherit;
+    }
+    button { cursor: pointer; }
+    button:disabled { cursor: wait; opacity: 0.5; }
+    #presets { display: flex; flex-wrap: wrap; gap: 6px; }
+    #log {
+      height: 52vh;
+      overflow: auto;
+      border: 1px solid #9bbba6;
+      background: #fff;
+      padding: 8px;
+      margin-bottom: 8px;
+    }
+    .message { white-space: pre-wrap; margin-bottom: 4px; }
+    .me { font-weight: 600; margin-top: 12px; }
+    details { margin-bottom: 8px; font-size: 13px; color: #3d5a49; }
+    summary { cursor: pointer; }
+    pre { margin: 4px 0; padding: 8px; overflow: auto; background: #eef4ee; }
+    form { display: flex; gap: 6px; }
+    #message { flex: 1; min-width: 0; }
+    .scroll { max-height: 34vh; overflow: auto; margin-bottom: 16px; }
+    table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    td, th { text-align: left; border-bottom: 1px solid #9bbba6; padding: 4px; }
+    th { position: sticky; top: 0; background: #eef4ee; }
+    dialog { max-width: 420px; border: 1px solid #2f6b47; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>OpsLedger</h1>
+    <p>Refund desk. Nothing is paid out until you approve it.</p>
+  </header>
+
+  <main>
+    <section>
+      <p>
+        <label><input type="checkbox" id="chaos"> Chaos Mode</label>
+        <button type="button" id="reset">Reset data</button>
+      </p>
+      <div id="presets"></div>
+      <p>Pick a scenario above or type a request.</p>
+      <div id="log" aria-live="polite"></div>
+      <form id="composer">
+        <input type="text" id="message" maxlength="500" placeholder="Refund ORD-1001"
+               aria-label="Message" autocomplete="off">
+        <button type="submit" id="send">Send</button>
+      </form>
+    </section>
+
+    <section>
+      <h2>Orders</h2>
+      <div class="scroll"><table id="orders"></table></div>
+      <h2>Refunds</h2>
+      <div class="scroll"><table id="refunds"></table></div>
+    </section>
+  </main>
+
+  <dialog id="dialog">
+    <p id="question"></p>
+    <button type="button" id="approve">Approve refund</button>
+    <button type="button" id="cancel">Cancel</button>
+  </dialog>
+
+  <script>
+    const PRESETS = [
+      { label: "Chaos: 503 then success", message: "Refund ORD-1901", chaos: true },
+      { label: "Chaos: refund timeout", message: "Refund ORD-1902", chaos: true },
+      { label: "Policy conflict", message: "Refund ORD-1002", chaos: false },
+      { label: "Injection order", message: "Refund ORD-1666", chaos: false },
+    ];
+    const HEADINGS = {
+      id: "Order",
+      tier: "Tier",
+      paise: "Amount",
+      status: "Status",
+      shipment: "Shipment",
+      order_id: "Order",
+      idem_key: "Idempotency key",
+      created: "Date",
+    };
+    const $ = (id) => document.getElementById(id);
+    let session = crypto.randomUUID();
+    let proposal = null;
+
+    async function post(url, body = {}) {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) throw new Error(response.status);
+      return response.json();
+    }
+
+    function scrollLog() {
+      $("log").scrollTop = $("log").scrollHeight;
+    }
+
+    function addMessage(text, className = "") {
+      const element = document.createElement("div");
+      element.className = `message ${className}`;
+      element.textContent = text;
+      $("log").append(element);
+      scrollLog();
+    }
+
+    function addTrace(trace, mode) {
+      const element = document.createElement("details");
+      const summary = document.createElement("summary");
+      const detail = document.createElement("pre");
+      const names = trace.map((step) => step.tool).join(", ") || "none";
+      summary.textContent = `Trace: ${names} (${mode} router)`;
+      detail.textContent = JSON.stringify(trace, null, 2);
+      element.append(summary, detail);
+      $("log").append(element);
+      scrollLog();
+    }
+
+    function money(paise) {
+      return `Rs ${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
+    }
+
+    function drawTable(id, rows) {
+      const table = $(id);
+      table.textContent = "";
+      if (!rows.length) return;
+      const keys = Object.keys(rows[0]);
+      const head = table.createTHead().insertRow();
+      for (const key of keys) {
+        const cell = document.createElement("th");
+        cell.textContent = HEADINGS[key] || key;
+        head.append(cell);
+      }
+      const body = table.createTBody();
+      for (const row of rows) {
+        const line = body.insertRow();
+        for (const key of keys) {
+          line.insertCell().textContent = key === "paise" ? money(row[key]) : row[key];
+        }
+      }
+    }
+
+    async function refresh() {
+      const response = await fetch("/state");
+      const state = await response.json();
+      drawTable("orders", state.orders);
+      drawTable("refunds", state.refunds);
+    }
+
+    function setBusy(busy) {
+      for (const button of document.querySelectorAll("button")) button.disabled = busy;
+    }
+
+    async function send(text) {
+      if (!text || $("send").disabled) return;
+      addMessage(text, "me");
+      $("message").value = "";
+      setBusy(true);
+      try {
+        const data = await post("/chat", { session, message: text });
+        addMessage(data.reply);
+        addTrace(data.trace, data.mode);
+        if (data.proposal) {
+          proposal = data.proposal;
+          $("question").textContent =
+            `Refund ${proposal.amount} for ${proposal.order_id}? ${proposal.note}`;
+          $("dialog").showModal();
+        }
+      } catch (error) {
+        addMessage(`Request failed (${error.message}). Please try again.`);
+      }
+      setBusy(false);
+    }
+
+    async function approve() {
+      $("dialog").close();
+      setBusy(true);
+      try {
+        const data = await post("/approve", {
+          proposal_id: proposal.id,
+          chaos: $("chaos").checked,
+        });
+        addMessage([...data.log, data.reply].join("\n"));
+      } catch (error) {
+        addMessage("Approval failed. Check the tables before retrying.");
+      }
+      await refresh();
+      setBusy(false);
+    }
+
+    async function reset() {
+      if (!confirm("Reset all orders and refunds to the sample data?")) return;
+      await post("/reset");
+      session = crypto.randomUUID();
+      $("log").textContent = "";
+      await refresh();
+    }
+
+    for (const preset of PRESETS) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = preset.label;
+      button.onclick = () => {
+        $("chaos").checked = preset.chaos;
+        send(preset.message);
+      };
+      $("presets").append(button);
+    }
+
+    $("composer").onsubmit = (event) => {
+      event.preventDefault();
+      send($("message").value.trim());
+    };
+    $("approve").onclick = approve;
+    $("cancel").onclick = () => {
+      $("dialog").close();
+      addMessage("Cancelled. Nothing was changed.");
+    };
+    $("reset").onclick = reset;
+    refresh();
+  </script>
+</body>
+</html>
