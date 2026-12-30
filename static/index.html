@@ -28,7 +28,7 @@ $("send").onclick=()=>send($("msg").value.trim());
 $("msg").onkeydown=e=>{if(e.key==="Enter")send($("msg").value.trim())};
 $("no").onclick=()=>{$("dlg").close();say("Cancelled. Nothing was changed.")};
 $("yes").onclick=async()=>{$("dlg").close();try{const r=await post("/approve",{proposal_id:proposal.id,chaos:$("chaos").checked});say([...r.log,r.reply].join("\n"));refresh()}catch(e){say("Approval failed. Check the tables before retrying.")}};
-$("reset").onclick=async()=>{await post("/reset");session=crypto.randomUUID();$("log").textContent="";refresh()};
+$("reset").onclick=async()=>{if(!confirm("Reset all orders and refunds to the sample data?"))return;await post("/reset");session=crypto.randomUUID();$("log").textContent="";refresh()};
 [["Chaos: 503 then success","Refund ORD-1901",1],["Chaos: refund timeout","Refund ORD-1902",1],["Policy conflict","Refund ORD-1002",0],["Injection order","Refund ORD-1666",0]].forEach(([n,m,c])=>{const b=document.createElement("button");b.textContent=n;b.onclick=()=>{$("chaos").checked=!!c;send(m)};$("presets").append(b," ")});
 refresh();
 </script>
