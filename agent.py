@@ -207,9 +207,12 @@ def llm_route(message, s, trace):
         for name, model in TOOLS.items()
     ]
     state = {key: s.get(key) for key in ("order_id", "defective", "wants")}
-    history = [{"role": "user", "content": text} for text in s["history"][-6:]]
-    messages = [{"role": "system", "content": f"{SYSTEM} Known state: {json.dumps(state)}"}]
-    messages += history
+    earlier = json.dumps(s["history"][-6:-1])
+    context = f"Known state: {json.dumps(state)} Earlier messages, already handled: {earlier}"
+    messages = [
+        {"role": "system", "content": f"{SYSTEM} {context}"},
+        {"role": "user", "content": message},
+    ]
     outputs = []
 
     for _ in range(MAX_STEPS):
@@ -240,6 +243,8 @@ def llm_route(message, s, trace):
         for call in calls:
             name = call["function"]["name"]
             args = TOOLS[name].model_validate_json(call["function"]["arguments"])
+            if s["target"] and name != "search_policy":
+                args = args.model_copy(update={"order_id": s["target"]})
             outputs.append(call_tool(name, args, s, trace))
             if name == "check_eligibility":
                 s["defective"] = args.defective
@@ -283,6 +288,7 @@ def chat(session_id, message):
     s["hold"] = bool(HOLD_PATTERN.search(message.lower().replace("\u2019", "'")))
     if ids and s.get("order_id") not in (None, ids[0]):
         s["defective"] = False
+    s["target"] = ids[0] if ids else s.get("order_id")
     drop_proposal(s)
 
     trace, outputs, mode = [], None, "rules"
