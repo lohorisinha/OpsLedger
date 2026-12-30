@@ -12,10 +12,18 @@ import core
 MAX_STEPS = 5
 USD_PER_MILLION_INPUT = float(os.getenv("USD_PER_MILLION_INPUT", "0.33"))
 USD_PER_MILLION_OUTPUT = float(os.getenv("USD_PER_MILLION_OUTPUT", "0.71"))
-ORDER_PATTERN = re.compile(r"\bord[- ]?(\d{4})(?!\d)", re.I)
+ORDER_PATTERN = re.compile(r"\bord(?:er)?[- ]?#?(\d{4})(?!\d)", re.I)
 LOOSE_ORDER_PATTERN = re.compile(r"\bord[- ]?\d+", re.I)
 HOLD_PATTERN = re.compile(
-    r"cancel (that|it)|never ?mind|(don'?t|do not) (refund|return)|(just|only) check"
+    r"cancel (that|it)|never ?mind|(just|only) check|hold off"
+    r"|\b(don'?t|do not|stop)\b[^.?!,]{0,30}\b(refund|return|process|proceed)"
+    r"|\b(don'?t|do not)[.! ]*$"
+)
+DEFECT_PATTERN = re.compile(r"defect|broken|damaged|faulty|not working|stopped working")
+NOT_DEFECT_PATTERN = re.compile(r"not (defective|broken|damaged|faulty)")
+QUESTION_PATTERN = re.compile(r"(can|could|is|are|will|do|does|what|how|why|when|who)\b")
+OWN_ORDER_PATTERN = re.compile(
+    r"\b(my|this|that) (order|parcel|item|purchase)\b|\brefund (me|it)\b|money back"
 )
 CANCEL_PATTERN = re.compile(r"(please )?(cancel (that|it)|never ?mind)[.! ]*")
 GREETING_PATTERN = re.compile(r"(hi|hello|hey|thanks|thank you)( there)?[.! ]*")
@@ -173,12 +181,12 @@ def rules_route(message, s):
     low = message.lower().replace("\u2019", "'")
     refund = bool(re.search(r"refund|money back|return", low))
     status = bool(re.search(r"\b(status|track|tracking|where)\b", low))
-    general = low.startswith(("can ", "are ", "will ")) and not re.search(r"\b(i|my)\b", low)
-    asks = bool(re.search(r"\b(what|how|do you|is there|policy|does)\b", low))
-    policy = not order_id and (asks or general)
+    question = bool(QUESTION_PATTERN.match(low)) or low.rstrip().endswith("?")
+    policy = not order_id and question and not OWN_ORDER_PATTERN.search(low)
+    asking_if_defective = re.match(r"(is|was|are|does|would|if)\b", low)
 
-    if not policy and re.search(r"defect|broken|damaged|faulty", low):
-        s["defective"] = not re.search(r"not (defective|broken|damaged|faulty)", low)
+    if not policy and not asking_if_defective and DEFECT_PATTERN.search(low):
+        s["defective"] = not NOT_DEFECT_PATTERN.search(low)
     if refund and not policy:
         s["wants"] = True
     if HOLD_PATTERN.search(low):
@@ -198,7 +206,7 @@ def rules_route(message, s):
                 },
             )
         ]
-    if refund and not policy:
+    if not policy and (refund or DEFECT_PATTERN.search(low)):
         return []
     return [("search_policy", {"query": message})]
 
@@ -234,6 +242,8 @@ def llm_route(message, s, trace):
         {"role": "user", "content": message},
     ]
     outputs = []
+    claim = dict(s)
+    rules_route(message, claim)
 
     for _ in range(MAX_STEPS):
         start = time.perf_counter()
@@ -267,8 +277,12 @@ def llm_route(message, s, trace):
         for call in calls:
             name = call["function"]["name"]
             args = TOOLS[name].model_validate_json(call["function"]["arguments"])
-            if guards and s["target"] and name != "search_policy":
+            if guards and name == "search_policy":
+                args = args.model_copy(update={"query": message})
+            elif guards and s["target"]:
                 args = args.model_copy(update={"order_id": s["target"]})
+            if guards and name == "check_eligibility":
+                args = args.model_copy(update={"defective": claim.get("defective", False)})
             outputs.append(call_tool(name, args, s, trace))
             if name == "check_eligibility":
                 s["defective"] = args.defective

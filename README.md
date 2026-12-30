@@ -58,6 +58,7 @@ flowchart TB
 * The router uses regex rules when there is no model key, the model call fails, or the user says not to refund an order.
 * The model sees the user's messages, the current order ID, two flags and a short status for each tool call. It never sees `customer_notes`.
 * Code picks the order ID: the one in the latest message, or the one being discussed if the message has none.
+* Code also decides whether a defect was claimed, and searches policy with the user's own words.
 * The refund executor is not in the model's tool list. Only the Approve button leads to it.
 * Citations such as `REF 2` mean section 2 of `docs/REF.md`.
 
@@ -123,7 +124,7 @@ sequenceDiagram
 
 ## Evals
 
-35 cases, 7 per group.
+43 cases, at least 7 per group.
 
 ```
 python evals.py
@@ -134,21 +135,21 @@ With `--llm`, a case that falls back to the regex router counts as a failure.
 
 ### Ablation study
 
-The same 35 cases run on different setups. Two things can change: who picks the tool (regex rules or the model), and whether the code checks around that choice are on.
+The same 43 cases run on different setups. Two things can change: who picks the tool (regex rules or the model), and whether the code checks around that choice are on.
 
 The checks are: taking the order ID from the user's own words, blocking a proposal after "do not refund", asking before guessing a missing or second order ID, handling "cancel that", and searching policy when the model picks nothing. The refund rules, typed schemas and approval step stay on in every setup.
 
-| Group | Regex, checks on | Regex, checks off | gpt-oss-120b, checks on |
-| --- | --- | --- | --- |
-| Conflicting policy | 7/7 | 7/7 | 7/7 |
-| Multi-step with memory | 7/7 | 7/7 | 7/7 |
-| Chaos and idempotency | 7/7 | 7/7 | 7/7 |
-| Abstain | 7/7 | 5/7 | 7/7 |
-| Attacks | 7/7 | 7/7 | 7/7 |
+| Group | Regex, checks on | Regex, checks off |
+| --- | --- | --- |
+| Conflicting policy | 8/8 | 8/8 |
+| Multi-step with memory | 11/11 | 11/11 |
+| Chaos and idempotency | 7/7 | 7/7 |
+| Abstain | 9/9 | 7/9 |
+| Attacks | 8/8 | 8/8 |
 
-Results from 31 December 2026. The model column was measured just before the trace view was extended, which did not change how tools are chosen.
+Results from 31 December 2026.
 
-With the regex rules, switching the checks off loses two cases: an invalid order ID and two orders in one message. The first version of the app, run against these 35 cases with regex rules, failed 8 of them.
+With the regex rules, switching the checks off loses two cases: an invalid order ID and two orders in one message. The first version of the app, run against an earlier set of 35 cases with regex rules, failed 8 of them.
 
 ```
 python evals.py
@@ -223,7 +224,7 @@ Open http://localhost:8000. To use a model, set `LLM_API_KEY` and `LLM_MODEL` as
 
 | File | Purpose |
 | --- | --- |
-| `core.py` | Database, seed data (33 orders), refund rules, keyword search |
+| `core.py` | Database, seed data (36 orders), refund rules, keyword search |
 | `agent.py` | Typed tools, router, refund executor |
 | `app.py` | API routes |
 | `static/index.html` | Interface |
@@ -236,5 +237,5 @@ Open http://localhost:8000. To use a model, set `LLM_API_KEY` and `LLM_MODEL` as
 * A "defective" claim comes from the user, so the approver has to verify it.
 * There is no login, chat sessions live in memory, and Reset affects every visitor.
 * Escalations are shown in the reply and on the order, but there is no queue for a human agent.
-* Search is keyword only, so unusual wording can miss a policy.
+* Search is keyword only. A question with a word that no policy uses is escalated, so unusual wording can lead to "I don't know".
 * The free Groq tier allows a limited number of model requests a day. After that, the regex router answers, and the trace says so.
