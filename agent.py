@@ -10,6 +10,8 @@ from pydantic import BaseModel, ConfigDict, Field
 import core
 
 MAX_STEPS = 5
+USD_PER_MILLION_INPUT = float(os.getenv("USD_PER_MILLION_INPUT", "0.33"))
+USD_PER_MILLION_OUTPUT = float(os.getenv("USD_PER_MILLION_OUTPUT", "0.71"))
 ORDER_PATTERN = re.compile(r"\bord[- ]?(\d{4})(?!\d)", re.I)
 LOOSE_ORDER_PATTERN = re.compile(r"\bord[- ]?\d+", re.I)
 HOLD_PATTERN = re.compile(
@@ -30,6 +32,7 @@ sessions = {}
 gateway_ledger = {}
 attempts = {}
 fallbacks = []
+guards = True
 
 
 class Strict(BaseModel):
@@ -82,6 +85,21 @@ def elapsed_ms(start):
     return round((time.perf_counter() - start) * 1000, 1)
 
 
+def held(s):
+    return guards and s["hold"]
+
+
+def retrieved(query):
+    scores = dict(core.ranked(query))
+    chunks = []
+    for key in core.search(query):
+        chunk = {"section": key, "score": scores.get(key), "text": core.SECTIONS[key]}
+        if key not in scores:
+            chunk["note"] = "added because REF 2 matched"
+        chunks.append(chunk)
+    return chunks
+
+
 def run_tool(name, args, s):
     if name == "search_policy":
         hits = core.search(args.query)
@@ -93,7 +111,7 @@ def run_tool(name, args, s):
             )
         return "\n".join(f"{core.SECTIONS[k]} [{k}]" for k in hits), "answered"
 
-    if args.order_id not in s["seen"]:
+    if guards and args.order_id not in s["seen"]:
         return NEED_ORDER, "need_order_id"
     o = core.order(args.order_id)
     if not o:
@@ -119,7 +137,7 @@ def run_tool(name, args, s):
         )
     if result["status"] == "eligible":
         text += f"\nRefund amount: {rupees(result['paise'])} of {rupees(o['paise'])}."
-        if args.wants_refund and not s["hold"]:
+        if args.wants_refund and not held(s):
             proposal_id = uuid.uuid4().hex
             core.q(
                 "insert into proposals values(?,?,?,?)",
@@ -143,7 +161,7 @@ def call_tool(name, args, s, trace):
     text, status = run_tool(name, args, s)
     step = {"tool": name, "status": status, "args": args.model_dump()}
     if name == "search_policy":
-        step["chunks"] = [{"section": k, "score": v} for k, v in core.ranked(args.query)]
+        step["chunks"] = retrieved(args.query)
     step["ms"] = elapsed_ms(start)
     trace.append(step)
     return text
@@ -189,16 +207,18 @@ def ask(body):
     url = os.getenv("LLM_BASE_URL", "https://api.groq.com/openai/v1") + "/chat/completions"
     headers = {"Authorization": f"Bearer {os.environ['LLM_API_KEY']}"}
     limit = float(os.getenv("LLM_MAX_WAIT", "5"))
+    waited = 0
     for attempt in range(4):
         response = httpx.post(url, headers=headers, json=body, timeout=20)
         wait = float(response.headers.get("retry-after", 2**attempt))
         if response.status_code != 429 or wait > limit or attempt == 3:
             break
         time.sleep(wait)
+        waited += wait
     if response.is_error:
         print("llm error:", response.status_code, response.text[:300])
     response.raise_for_status()
-    return response
+    return response, waited
 
 
 def llm_route(message, s, trace):
@@ -217,20 +237,24 @@ def llm_route(message, s, trace):
 
     for _ in range(MAX_STEPS):
         start = time.perf_counter()
-        data = ask(
+        response, waited = ask(
             {
                 "model": os.environ["LLM_MODEL"],
                 "messages": messages,
                 "tools": specs,
                 "temperature": 0,
             }
-        ).json()
+        )
+        data = response.json()
+        usage = data.get("usage", {})
         trace.append(
             {
                 "tool": "model",
                 "status": "replied",
-                "tokens": data.get("usage", {}).get("total_tokens"),
-                "ms": elapsed_ms(start),
+                "prompt_tokens": usage.get("prompt_tokens", 0),
+                "completion_tokens": usage.get("completion_tokens", 0),
+                "rate_limit_wait_ms": round(waited * 1000, 1),
+                "ms": round(elapsed_ms(start) - waited * 1000, 1),
             }
         )
         reply = data["choices"][0]["message"]
@@ -243,12 +267,12 @@ def llm_route(message, s, trace):
         for call in calls:
             name = call["function"]["name"]
             args = TOOLS[name].model_validate_json(call["function"]["arguments"])
-            if s["target"] and name != "search_policy":
+            if guards and s["target"] and name != "search_policy":
                 args = args.model_copy(update={"order_id": s["target"]})
             outputs.append(call_tool(name, args, s, trace))
             if name == "check_eligibility":
                 s["defective"] = args.defective
-                s["wants"] = args.wants_refund and not s["hold"]
+                s["wants"] = args.wants_refund and not held(s)
             messages.append(
                 {"role": "tool", "tool_call_id": call["id"], "content": trace[-1]["status"]}
             )
@@ -280,7 +304,21 @@ def direct_reply(message, ids, s):
     return None
 
 
+def measure(trace, start):
+    prompt = sum(step.get("prompt_tokens", 0) for step in trace)
+    completion = sum(step.get("completion_tokens", 0) for step in trace)
+    waited = sum(step.get("rate_limit_wait_ms", 0) for step in trace)
+    cost = prompt * USD_PER_MILLION_INPUT + completion * USD_PER_MILLION_OUTPUT
+    return {
+        "ms": round(elapsed_ms(start) - waited, 1),
+        "prompt_tokens": prompt,
+        "completion_tokens": completion,
+        "usd": round(cost / 1_000_000, 6),
+    }
+
+
 def chat(session_id, message):
+    start = time.perf_counter()
     s = sessions.setdefault(session_id, {"history": [], "seen": set()})
     s["history"].append(message)
     ids = order_ids(message)
@@ -292,18 +330,18 @@ def chat(session_id, message):
     drop_proposal(s)
 
     trace, outputs, mode = [], None, "rules"
-    direct = direct_reply(message, ids, s)
+    direct = direct_reply(message, ids, s) if guards else None
     if direct:
         outputs = [direct]
-    elif os.getenv("LLM_API_KEY") and not (ids and s["hold"]):
+    elif os.getenv("LLM_API_KEY") and not (ids and held(s)):
         draft = dict(s)
-        if rules_route(message, draft) == []:
+        if guards and rules_route(message, draft) == []:
             s.update(draft)
             outputs = []
         else:
             try:
                 outputs, mode = llm_route(message, s, trace), "llm"
-                if not outputs:
+                if guards and not outputs:
                     query = SearchPolicy(query=message)
                     outputs = [call_tool("search_policy", query, s, trace)]
             except Exception as error:
@@ -323,6 +361,7 @@ def chat(session_id, message):
         "proposal": s.get("proposal"),
         "mode": mode,
         "trace": trace,
+        "usage": measure(trace, start),
     }
 
 
@@ -351,13 +390,15 @@ def result(status, reply, log=None):
     return {"status": status, "reply": reply, "log": log or []}
 
 
-def execute_refund(proposal_id, chaos=False):
+def refund(proposal_id, chaos, step):
     with core.lock:
         found = core.q("select * from proposals where id=?", proposal_id)
         if not found:
             return result("rejected", "Unknown or expired approval request.")
 
         order_id, paise = found[0]["order_id"], found[0]["paise"]
+        key = "refund:" + order_id
+        step["order_id"], step["idempotency_key"] = order_id, key
         done = core.q("select * from refunds where order_id=?", order_id)
         if done:
             return result(
@@ -366,6 +407,7 @@ def execute_refund(proposal_id, chaos=False):
             )
 
         current = core.evaluate(core.order(order_id), bool(found[0]["defective"]))
+        step["recheck"] = {"status": current["status"], "amount": rupees(current["paise"])}
         if current["status"] != "eligible" or current["paise"] != paise:
             return result("rejected", f"{order_id} can't be refunded now. {current['why']}")
 
@@ -374,14 +416,19 @@ def execute_refund(proposal_id, chaos=False):
             ("update orders set status='REFUND_PENDING' where id=?", (order_id,)),
         )
 
-        key, log = "refund:" + order_id, []
+        log = []
         for attempt in range(3):
             start = time.perf_counter()
             try:
                 sent = gateway(order_id, paise, key, chaos)
             except Temporary as error:
-                log.append(f"attempt {attempt + 1}: {error} ({elapsed_ms(start)} ms)")
-                time.sleep(float(os.getenv("BACKOFF", "0.3")) * 2**attempt)
+                record = {"attempt": attempt + 1, "outcome": str(error), "ms": elapsed_ms(start)}
+                step["attempts"].append(record)
+                log.append(f"attempt {attempt + 1}: {error} ({record['ms']} ms)")
+                if attempt < 2:
+                    wait = float(os.getenv("BACKOFF", "0.3")) * 2**attempt
+                    record["backoff_ms"] = round(wait * 1000)
+                    time.sleep(wait)
                 continue
             write_together(
                 (
@@ -389,6 +436,9 @@ def execute_refund(proposal_id, chaos=False):
                     (order_id, sent, key, str(core.TODAY)),
                 ),
                 ("update orders set status='REFUNDED' where id=?", (order_id,)),
+            )
+            step["attempts"].append(
+                {"attempt": attempt + 1, "outcome": "ok", "ms": elapsed_ms(start)}
             )
             log.append(f"attempt {attempt + 1}: ok ({elapsed_ms(start)} ms)")
             return result(
@@ -402,3 +452,13 @@ def execute_refund(proposal_id, chaos=False):
             "Escalated to a human [SUP 1]. Do not promise the customer a refund yet.",
             log,
         )
+
+
+def execute_refund(proposal_id, chaos=False):
+    start = time.perf_counter()
+    args = {"proposal_id": proposal_id, "chaos": chaos}
+    step = {"tool": "execute_refund", "args": args, "attempts": []}
+    outcome = refund(proposal_id, chaos, step)
+    step["status"] = outcome["status"]
+    step["ms"] = elapsed_ms(start)
+    return {**outcome, "trace": [step]}
