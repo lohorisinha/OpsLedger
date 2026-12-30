@@ -295,7 +295,7 @@ def chat(session_id, message):
     direct = direct_reply(message, ids, s)
     if direct:
         outputs = [direct]
-    elif os.getenv("LLM_API_KEY"):
+    elif os.getenv("LLM_API_KEY") and not (ids and s["hold"]):
         draft = dict(s)
         if rules_route(message, draft) == []:
             s.update(draft)
