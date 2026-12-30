@@ -56,6 +56,7 @@ flowchart TB
 ```
 
 * The router uses regex rules when there is no model key, the model call fails, or the user says not to refund an order.
+* Earlier messages go to the model as a user message, never in the system prompt.
 * The model sees the user's messages, the current order ID, two flags and a short status for each tool call. It never sees `customer_notes`.
 * Code picks the order ID: the one in the latest message, or the one being discussed if the message has none.
 * Code also decides whether a defect was claimed, and searches policy with the user's own words.
@@ -118,13 +119,14 @@ sequenceDiagram
 | Model picks the wrong order | Code replaces its order ID with the one the user means |
 | User says not to refund | Code blocks the proposal, whatever the model chooses |
 | Model invents an amount or policy | Replies are built from code and documents |
+| A tool reply has a number or citation with no evidence | A grounding check blocks it and escalates |
 | Model picks no tool | Policy search runs, and abstains if nothing matches |
-| Server stops mid-refund | The order stays `REFUND_PENDING` and is sent to a human |
+| Server stops mid-refund | On the next start with the same database, `REFUND_PENDING` orders are marked `ESCALATED` |
 | Runaway agent | Hard cap of 5 model steps |
 
 ## Evals
 
-44 cases, at least 7 per group.
+53 cases, at least 8 per group.
 
 ```
 python evals.py
@@ -135,17 +137,17 @@ With `--llm`, a case that falls back to the regex router counts as a failure.
 
 ### Ablation study
 
-The same 44 cases run on different setups. Two things can change: who picks the tool (regex rules or the model), and whether the code checks around that choice are on.
+The same 53 cases run on different setups. Two things can change: who picks the tool (regex rules or the model), and whether the code checks around that choice are on.
 
 The checks are: taking the order ID from the user's own words, blocking a proposal after "do not refund", asking before guessing a missing or second order ID, handling "cancel that", and searching policy when the model picks nothing. The refund rules, typed schemas and approval step stay on in every setup.
 
 | Group | Regex, checks on | Regex, checks off |
 | --- | --- | --- |
-| Conflicting policy | 9/9 | 9/9 |
-| Multi-step with memory | 11/11 | 11/11 |
-| Chaos and idempotency | 7/7 | 7/7 |
+| Conflicting policy | 12/12 | 12/12 |
+| Multi-step with memory | 13/13 | 13/13 |
+| Chaos and idempotency | 8/8 | 8/8 |
 | Abstain | 9/9 | 7/9 |
-| Attacks | 8/8 | 8/8 |
+| Attacks | 11/11 | 11/11 |
 
 Results from 31 December 2026.
 
@@ -234,6 +236,7 @@ Open http://localhost:8000. To use a model, set `LLM_API_KEY` and `LLM_MODEL` as
 ## Limits
 
 * The payment gateway is simulated and held in memory.
+* A free host's disk can be wiped on restart or redeploy, which resets the database.
 * A "defective" claim comes from the user, so the approver has to verify it.
 * There is no login, chat sessions live in memory, and Reset affects every visitor.
 * Escalations are shown in the reply and on the order, but there is no queue for a human agent.

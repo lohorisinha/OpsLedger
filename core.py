@@ -66,7 +66,7 @@ SYNONYMS = {"return": "refund", "returned": "refund", "refunded": "refund"}
 FILLER = set(
     "about any at been by could from get give got had has have just limit long longer made "
     "make many much need no not please rule take tell than that there this us want was "
-    "why would someone something".split()
+    "why would someone something happen".split()
 )
 
 
@@ -190,6 +190,9 @@ SECTIONS = sections()
 
 
 def words(text):
+    text = re.sub(r"money back", "refund", text, flags=re.I)
+    if re.search(r"refund|return", text, re.I):
+        text = re.sub(r"how (long|many days)", "window", text, flags=re.I)
     plain = re.sub(r"\b\w+n['\u2019]t\b|['\u2019](s|re|ve|ll|d|m)\b", " ", text.lower())
     tokens = (w.rstrip("s") for w in re.findall(r"[a-z0-9]+", plain) if w not in STOP_WORDS)
     return {SYNONYMS.get(token, token) for token in tokens}
@@ -201,16 +204,21 @@ def ranked(query):
     known = set().union(*documents.values())
     if any(not word.isdigit() for word in wanted - known - FILLER):
         return []
+    wanted -= FILLER
     idf = {
         word: math.log(1 + len(documents) / (1 + sum(word in d for d in documents.values())))
         for word in wanted
     }
     total = sum(idf.values()) or 1
+    headings = {key: words(text.split(":")[0]) for key, text in SECTIONS.items()}
     scored = sorted(
-        ((sum(idf[w] for w in wanted & d) / total, key) for key, d in documents.items()),
-        reverse=True,
+        (
+            (sum(idf[w] for w in wanted & d) / total, len(wanted & headings[key]), key)
+            for key, d in documents.items()
+        ),
+        key=lambda row: (-row[0], -row[1], row[2]),
     )
-    return [(key, round(score, 2)) for score, key in scored[:3] if score >= 0.34]
+    return [(key, round(score, 2)) for score, _, key in scored[:3] if score >= 0.34]
 
 
 def search(query):

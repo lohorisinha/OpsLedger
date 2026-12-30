@@ -8,7 +8,9 @@ import agent
 import core
 
 app = FastAPI()
-core.seed()
+if not core.q("select 1 from sqlite_master where name='orders'"):
+    core.seed()
+core.q("update orders set status='ESCALATED' where status='REFUND_PENDING'")
 
 
 class Chat(BaseModel):
