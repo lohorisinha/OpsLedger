@@ -40,6 +40,11 @@ def shipment(order_id):
     return core.q("select status from shipments where order_id=?", order_id)[0]["status"]
 
 
+def check_without_refunding():
+    reply = say("Do not refund ORD-1001")
+    return has(reply, "ORD-1001", "eligible") and reply["proposal"] is None
+
+
 def next_order_after_escalation():
     approve(say("Refund ORD-1902"), True)
     return has(say("Refund ORD-1002"), "ORD-1002", "Rs 2,850.00")
@@ -94,7 +99,7 @@ CASES = {
         next_order_after_escalation,
         lambda: has(say("Refund ORD-1001", "actually, what is the status?"), "DELIVERED"),
         lambda: no_proposal("Refund ORD-1001", "cancel that"),
-        lambda: no_proposal("Do not refund ORD-1001, only check if it is eligible"),
+        check_without_refunding,
     ],
     "chaos_idempotency": [
         lambda: (
