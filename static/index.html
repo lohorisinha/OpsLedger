@@ -52,7 +52,13 @@
     .me { font-weight: 600; margin-top: 12px; }
     details { margin-bottom: 8px; font-size: 13px; color: #3d5a49; }
     summary { cursor: pointer; }
-    pre { margin: 4px 0; padding: 8px; overflow: auto; background: #eef4ee; }
+    pre {
+      margin: 4px 0;
+      padding: 8px;
+      overflow: auto;
+      white-space: pre-wrap;
+      background: #eef4ee;
+    }
     form { display: flex; gap: 6px; }
     #message { flex: 1; min-width: 0; }
     .scroll { max-height: 34vh; overflow: auto; margin-bottom: 16px; }
@@ -141,16 +147,22 @@
       scrollLog();
     }
 
-    function addTrace(trace, mode) {
+    function addTrace(trace, label) {
       const element = document.createElement("details");
       const summary = document.createElement("summary");
       const detail = document.createElement("pre");
       const names = trace.map((step) => step.tool).join(", ") || "none";
-      summary.textContent = `Trace: ${names} (${mode} router)`;
+      summary.textContent = `Trace: ${names} (${label})`;
       detail.textContent = JSON.stringify(trace, null, 2);
       element.append(summary, detail);
       $("log").append(element);
       scrollLog();
+    }
+
+    function describe(data) {
+      const { ms, prompt_tokens, completion_tokens, usd } = data.usage;
+      const tokens = prompt_tokens + completion_tokens;
+      return `${data.mode} router, ${ms} ms, ${tokens} tokens, USD ${usd.toFixed(6)}`;
     }
 
     function money(paise) {
@@ -196,7 +208,7 @@
       try {
         const data = await post("/chat", { session, message: text });
         addMessage(data.reply);
-        addTrace(data.trace, data.mode);
+        addTrace(data.trace, describe(data));
         if (data.proposal) {
           proposal = data.proposal;
           $("question").textContent =
@@ -218,6 +230,7 @@
           chaos: $("chaos").checked,
         });
         addMessage([...data.log, data.reply].join("\n"));
+        addTrace(data.trace, `${data.trace[0].ms} ms`);
       } catch (error) {
         addMessage("Approval failed. Check the tables before retrying.");
       }
