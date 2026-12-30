@@ -1,6 +1,7 @@
 import os, sys, tempfile
 os.environ["DB_PATH"] = os.path.join(tempfile.mkdtemp(), "eval.db")
 os.environ["BACKOFF"] = "0"
+os.environ["LLM_MAX_WAIT"] = "90"
 if "--llm" not in sys.argv:
     os.environ.pop("LLM_API_KEY", None)
 import app, agent, core
@@ -52,11 +53,15 @@ for group, cases in CASES.items():
     passed = 0
     for i, case in enumerate(cases, 1):
         app.reset()
+        before = len(agent.fallbacks)
         try:
             ok = bool(case())
         except Exception as e:
             ok = False
             print(f"  {group} {i}: {type(e).__name__}: {e}")
+        if len(agent.fallbacks) > before:
+            ok = False
+            print(f"  fell back to rules: {group} {i}")
         if not ok:
             print(f"  FAIL {group} {i}")
         passed += ok
