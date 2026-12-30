@@ -114,6 +114,13 @@
 
   </div>
 
+  <dialog id="reset-dialog">
+    <h2>Reset the data?</h2>
+    <p>All orders and refunds go back to the sample data.</p>
+    <button type="button" id="reset-yes">Yes, reset</button>
+    <button type="button" class="ghost" id="reset-no">Cancel</button>
+  </dialog>
+
   <dialog id="dialog">
     <h2>Approve this refund?</h2>
     <p id="question"></p>
@@ -271,7 +278,7 @@
     }
 
     async function reset() {
-      if (!confirm("Reset all orders and refunds to the sample data?")) return;
+      $("reset-dialog").close();
       await post("/reset");
       session = crypto.randomUUID();
       $("log").textContent = "";
@@ -298,7 +305,9 @@
       $("dialog").close();
       addMessage("Cancelled. Nothing was changed.");
     };
-    $("reset").onclick = reset;
+    $("reset").onclick = () => $("reset-dialog").showModal();
+    $("reset-yes").onclick = reset;
+    $("reset-no").onclick = () => $("reset-dialog").close();
     refresh();
   </script>
 </body>
