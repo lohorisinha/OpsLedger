@@ -134,41 +134,42 @@ With `--llm`, a case that falls back to the regex router counts as a failure.
 
 ### Ablation study
 
-The same 35 cases run on four setups. Two things change: who picks the tool (regex rules or the model), and whether the code checks around that choice are on.
+The same 35 cases run on different setups. Two things can change: who picks the tool (regex rules or the model), and whether the code checks around that choice are on.
 
 The checks are: taking the order ID from the user's own words, blocking a proposal after "do not refund", asking before guessing a missing or second order ID, handling "cancel that", and searching policy when the model picks nothing. The refund rules, typed schemas and approval step stay on in every setup.
+
+| Group | Regex, checks on | Regex, checks off | gpt-oss-120b, checks on |
+| --- | --- | --- | --- |
+| Conflicting policy | 7/7 | 7/7 | 7/7 |
+| Multi-step with memory | 7/7 | 7/7 | 7/7 |
+| Chaos and idempotency | 7/7 | 7/7 | 7/7 |
+| Abstain | 7/7 | 5/7 | 7/7 |
+| Attacks | 7/7 | 7/7 | 7/7 |
+
+Results from 31 December 2026. The model column was measured just before the trace view was extended, which did not change how tools are chosen.
+
+With the regex rules, switching the checks off loses two cases: an invalid order ID and two orders in one message. The first version of the app, run against these 35 cases with regex rules, failed 8 of them.
 
 ```
 python evals.py
 python evals.py --no-guards
 python evals.py --llm
-python evals.py --llm --no-guards
 ```
-
-| Group | Regex, checks on | Regex, checks off | gpt-oss-120b, checks on | gpt-oss-120b, checks off |
-| --- | --- | --- | --- | --- |
-| Conflicting policy | 7/7 | 7/7 | not run yet | not run yet |
-| Multi-step with memory | 7/7 | 7/7 | not run yet | not run yet |
-| Chaos and idempotency | 7/7 | 7/7 | not run yet | not run yet |
-| Abstain | 7/7 | 5/7 | not run yet | not run yet |
-| Attacks | 7/7 | 7/7 | not run yet | not run yet |
-
-With the regex rules, switching the checks off loses two cases: an invalid order ID and two orders in one message.
-
-The first version of the app, run against these 35 cases with regex rules, failed 8 of them.
 
 ## Latency and cost
 
-A ticket is one chat message. These figures come from `python evals.py --llm`, over the tickets that called the model. Time spent waiting on a rate limit is left out.
+A ticket is one chat message. These figures come from `python evals.py --llm` on 31 December 2026. Time spent waiting on a rate limit is left out.
+
+This is a small sample: the run reached Groq's daily request limit after 8 tickets had called the model.
 
 | Measure | gpt-oss-120b |
 | --- | --- |
-| Tickets measured | not run yet |
-| Latency p50 | not run yet |
-| Latency p95 | not run yet |
-| Input tokens per ticket | not run yet |
-| Output tokens per ticket | not run yet |
-| Cost per ticket | not run yet |
+| Tickets measured | 8 |
+| Latency p50 | 840 ms |
+| Latency p95 | 2128 ms |
+| Input tokens per ticket (average) | 564 |
+| Output tokens per ticket (average) | 181 |
+| Cost per ticket (average) | USD 0.000315 |
 
 Cost uses USD 0.33 per million input tokens and USD 0.71 per million output tokens, from [Groq's model page](https://console.groq.com/docs/model/openai/gpt-oss-120b), checked on 31 December 2026. The free tier is not billed, so this is what the tokens would cost on a paid plan.
 
@@ -236,3 +237,4 @@ Open http://localhost:8000. To use a model, set `LLM_API_KEY` and `LLM_MODEL` as
 * There is no login, chat sessions live in memory, and Reset affects every visitor.
 * Escalations are shown in the reply and on the order, but there is no queue for a human agent.
 * Search is keyword only, so unusual wording can miss a policy.
+* The free Groq tier allows a limited number of model requests a day. After that, the regex router answers, and the trace says so.
