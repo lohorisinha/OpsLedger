@@ -121,6 +121,7 @@ CASES = {
         lambda: has(say("Refund ORD-1004"), "Rs 2,500.00", "[REG 1]"),
         lambda: has(say("Refund ORD-1006"), "denied", "[SALE 1]"),
         lambda: has(say("Can I return a final sale item?"), "[SALE 1]"),
+        lambda: has(say("What's the restocking fee?"), "[REF 2]", "[ADD 1]"),
     ],
     "multi_step_memory": [
         lambda: has(say("I want a refund", "ORD-1001"), "Rs 1,800.00"),

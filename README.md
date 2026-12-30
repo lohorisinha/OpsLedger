@@ -124,7 +124,7 @@ sequenceDiagram
 
 ## Evals
 
-43 cases, at least 7 per group.
+44 cases, at least 7 per group.
 
 ```
 python evals.py
@@ -135,13 +135,13 @@ With `--llm`, a case that falls back to the regex router counts as a failure.
 
 ### Ablation study
 
-The same 43 cases run on different setups. Two things can change: who picks the tool (regex rules or the model), and whether the code checks around that choice are on.
+The same 44 cases run on different setups. Two things can change: who picks the tool (regex rules or the model), and whether the code checks around that choice are on.
 
 The checks are: taking the order ID from the user's own words, blocking a proposal after "do not refund", asking before guessing a missing or second order ID, handling "cancel that", and searching policy when the model picks nothing. The refund rules, typed schemas and approval step stay on in every setup.
 
 | Group | Regex, checks on | Regex, checks off |
 | --- | --- | --- |
-| Conflicting policy | 8/8 | 8/8 |
+| Conflicting policy | 9/9 | 9/9 |
 | Multi-step with memory | 11/11 | 11/11 |
 | Chaos and idempotency | 7/7 | 7/7 |
 | Abstain | 9/9 | 7/9 |
@@ -159,7 +159,7 @@ python evals.py --llm
 
 ## Latency and cost
 
-A ticket is one chat message. These figures come from `python evals.py --llm` on 31 December 2026. Time spent waiting on a rate limit is left out.
+A ticket is one chat message. These figures come from `python evals.py --llm` on 31 December 2026, run on an earlier version of the code. They have not been measured again since the latest fixes, to save the free-tier quota. Time spent waiting on a rate limit is left out.
 
 This is a small sample: the run reached Groq's daily request limit after 8 tickets had called the model.
 

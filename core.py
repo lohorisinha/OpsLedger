@@ -66,7 +66,7 @@ SYNONYMS = {"return": "refund", "returned": "refund", "refunded": "refund"}
 FILLER = set(
     "about any at been by could from get give got had has have just limit long longer made "
     "make many much need no not please rule take tell than that there this us want was "
-    "why would".split()
+    "why would someone something".split()
 )
 
 
@@ -190,7 +190,8 @@ SECTIONS = sections()
 
 
 def words(text):
-    tokens = (w.rstrip("s") for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in STOP_WORDS)
+    plain = re.sub(r"\b\w+n['\u2019]t\b|['\u2019](s|re|ve|ll|d|m)\b", " ", text.lower())
+    tokens = (w.rstrip("s") for w in re.findall(r"[a-z0-9]+", plain) if w not in STOP_WORDS)
     return {SYNONYMS.get(token, token) for token in tokens}
 
 
