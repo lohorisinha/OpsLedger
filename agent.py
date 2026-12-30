@@ -132,9 +132,15 @@ def chat(sid, msg):
         s["defective"] = False
     s.pop("proposal", None)
     outputs, mode = None, "rules"
-    if os.getenv("LLM_API_KEY"):
+    draft = dict(s)
+    if os.getenv("LLM_API_KEY") and rules_route(msg, draft) == []:
+        s.update(draft)
+        outputs = []
+    elif os.getenv("LLM_API_KEY"):
         try:
             outputs, mode = llm_route(msg, s), "llm"
+            if not outputs:
+                outputs = [("search_policy", *run_tool("search_policy", SearchPolicy(query=msg[:300]), s))]
         except Exception as e:
             print("llm_route failed:", type(e).__name__)
             fallbacks.append(type(e).__name__)
