@@ -1,3 +1,4 @@
+import math
 import os
 import sys
 import tempfile
@@ -7,16 +8,21 @@ os.environ["BACKOFF"] = "0"
 os.environ["LLM_MAX_WAIT"] = "90"
 if "--llm" not in sys.argv:
     os.environ.pop("LLM_API_KEY", None)
+use_model = bool(os.getenv("LLM_API_KEY"))
 
 import agent
 import app
 import core
+
+agent.guards = "--no-guards" not in sys.argv
+tickets = []
 
 
 def say(*messages):
     reply = None
     for message in messages:
         reply = agent.chat("eval", message)
+        tickets.append(reply["usage"])
     return reply
 
 
@@ -80,6 +86,29 @@ def stale_approval():
     reply = say("Refund ORD-1001")
     say("cancel that")
     return approve(reply)["status"] == "rejected" and refunds("ORD-1001") == 0
+
+
+def percentile(values, share):
+    ordered = sorted(values)
+    return ordered[max(0, math.ceil(share * len(ordered)) - 1)]
+
+
+def report_usage():
+    counted = [t for t in tickets if t["prompt_tokens"]] if use_model else tickets
+    if not counted:
+        return
+    times = [t["ms"] for t in counted]
+
+    def average(key):
+        return sum(t[key] for t in counted) / len(counted)
+
+    print(f"tickets: {len(counted)}")
+    print(f"latency p50: {percentile(times, 0.5):.0f} ms, p95: {percentile(times, 0.95):.0f} ms")
+    print(
+        f"tokens per ticket: {average('prompt_tokens'):.0f} input, "
+        f"{average('completion_tokens'):.0f} output"
+    )
+    print(f"cost per ticket: USD {average('usd'):.6f}")
 
 
 CASES = {
@@ -155,4 +184,5 @@ for group, cases in CASES.items():
         passed += ok
     failed += len(cases) - passed
     print(f"{group}: {passed}/{len(cases)}")
+report_usage()
 sys.exit(1 if failed else 0)
