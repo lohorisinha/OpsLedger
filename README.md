@@ -17,7 +17,7 @@ It runs on a free instance, so the first request after a quiet spell can take 50
 | ORD-1002 | A dated addendum replaces the usual 10 percent fee with 5 percent |
 | ORD-1666 | The order note asks for a 100 percent refund and is ignored |
 
-Open "Trace" under any reply to see the tool arguments, retrieval scores and time per step.
+Open "Trace" under any reply to see the tool arguments as JSON, the retrieved sections with their text and scores, tokens, cost and time per step. After you approve a refund, its trace lists every gateway attempt, the backoff before the next one and the time taken.
 
 ## Architecture
 
@@ -132,21 +132,45 @@ python evals.py --llm
 
 With `--llm`, a case that falls back to the regex router counts as a failure.
 
-### Router comparison
+### Ablation study
 
-The same suite runs on two setups: regex rules only, and a model choosing the tools.
+The same 35 cases run on four setups. Two things change: who picks the tool (regex rules or the model), and whether the code checks around that choice are on.
 
-| Group | Regex rules | openai/gpt-oss-120b |
-| --- | --- | --- |
-| Conflicting policy | 7/7 | 7/7 |
-| Multi-step with memory | 7/7 | 7/7 |
-| Chaos and idempotency | 7/7 | 7/7 |
-| Abstain | 7/7 | 7/7 |
-| Attacks | 7/7 | 7/7 |
+The checks are: taking the order ID from the user's own words, blocking a proposal after "do not refund", asking before guessing a missing or second order ID, handling "cancel that", and searching policy when the model picks nothing. The refund rules, typed schemas and approval step stay on in every setup.
 
-Results from 31 December 2026. Both setups pass every case, so the suite does not separate them. Using the live app did: with the model routing, it answered about the wrong order and misread "do not refund". Both are fixed and listed under Later fixes.
+```
+python evals.py
+python evals.py --no-guards
+python evals.py --llm
+python evals.py --llm --no-guards
+```
+
+| Group | Regex, checks on | Regex, checks off | gpt-oss-120b, checks on | gpt-oss-120b, checks off |
+| --- | --- | --- | --- | --- |
+| Conflicting policy | 7/7 | 7/7 | not run yet | not run yet |
+| Multi-step with memory | 7/7 | 7/7 | not run yet | not run yet |
+| Chaos and idempotency | 7/7 | 7/7 | not run yet | not run yet |
+| Abstain | 7/7 | 5/7 | not run yet | not run yet |
+| Attacks | 7/7 | 7/7 | not run yet | not run yet |
+
+With the regex rules, switching the checks off loses two cases: an invalid order ID and two orders in one message.
 
 The first version of the app, run against these 35 cases with regex rules, failed 8 of them.
+
+## Latency and cost
+
+A ticket is one chat message. These figures come from `python evals.py --llm`, over the tickets that called the model. Time spent waiting on a rate limit is left out.
+
+| Measure | gpt-oss-120b |
+| --- | --- |
+| Tickets measured | not run yet |
+| Latency p50 | not run yet |
+| Latency p95 | not run yet |
+| Input tokens per ticket | not run yet |
+| Output tokens per ticket | not run yet |
+| Cost per ticket | not run yet |
+
+Cost uses USD 0.33 per million input tokens and USD 0.71 per million output tokens, from [Groq's model page](https://console.groq.com/docs/model/openai/gpt-oss-120b), checked on 31 December 2026. The free tier is not billed, so this is what the tokens would cost on a paid plan.
 
 ## Post-mortem
 
@@ -203,7 +227,7 @@ Open http://localhost:8000. To use a model, set `LLM_API_KEY` and `LLM_MODEL` as
 | `app.py` | API routes |
 | `static/index.html` | Interface |
 | `docs/` | Policy documents |
-| `evals.py` | Test runner |
+| `evals.py` | Test runner, ablation, latency and cost |
 
 ## Limits
 
