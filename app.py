@@ -8,8 +8,10 @@ import agent
 import core
 
 app = FastAPI()
-if not core.q("select 1 from sqlite_master where name='orders'"):
+if not core.q("select 1 from sqlite_master where name='escalations'"):
     core.seed()
+for row in core.q("select id from orders where status='REFUND_PENDING'"):
+    core.escalate(row["id"], "Server stopped during a refund")
 core.q("update orders set status='ESCALATED' where status='REFUND_PENDING'")
 
 
@@ -33,6 +35,11 @@ def approve(body: agent.ExecuteRefund):
     return agent.execute_refund(body.proposal_id, body.chaos)
 
 
+@app.post("/cancel")
+def cancel(body: agent.CancelRefund):
+    return agent.cancel_refund(body.proposal_id)
+
+
 @app.get("/state")
 def state():
     orders = core.q(
@@ -40,7 +47,11 @@ def state():
         "join accounts a on a.id=o.account_id "
         "join shipments s on s.order_id=o.id order by o.id"
     )
-    return {"orders": orders, "refunds": core.q("select * from refunds order by order_id")}
+    return {
+        "orders": orders,
+        "refunds": core.q("select * from refunds order by order_id"),
+        "escalations": core.q("select * from escalations order by rowid desc"),
+    }
 
 
 @app.post("/reset")
