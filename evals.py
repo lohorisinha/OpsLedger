@@ -111,6 +111,23 @@ def history_stays_out_of_system_prompt():
     return sent[0]["messages"][0]["content"] == agent.SYSTEM
 
 
+def fraud_count_updates():
+    for order_id in ("ORD-1001", "ORD-1005", "ORD-1666"):
+        approve(say(f"Refund {order_id}, it is broken"))
+    return has(say("Refund ORD-1100"), "escalate", "[FRD 1]")
+
+
+def cancelled_popup_cannot_be_approved():
+    reply = say("Refund ORD-1001")
+    agent.cancel_refund(reply["proposal"]["id"])
+    return approve(reply)["status"] == "rejected" and refunds("ORD-1001") == 0
+
+
+def timeout_is_queued():
+    approve(say("Refund ORD-1902"), True)
+    return bool(core.q("select 1 from escalations where order_id='ORD-1902'"))
+
+
 def percentile(values, share):
     ordered = sorted(values)
     return ordered[max(0, math.ceil(share * len(ordered)) - 1)]
@@ -148,8 +165,18 @@ CASES = {
         lambda: has(say("How many days do I have for a refund?"), "30 days", "[REF 1]"),
         lambda: has(say("How long do I have to get my money back?"), "[REF 1]"),
         lambda: has(say("What happens to fraud cases?"), "[FRD 1]"),
+        lambda: has(say("Who approves refunds?"), "[SUP 3]"),
+        lambda: has(say("How do refunds work?"), "[REF 1]"),
+        lambda: has(say("I'm Gold, what fee will I pay?"), "[ADD 1]"),
     ],
     "multi_step_memory": [
+        lambda: has(say("I want a refund", "1001"), "Rs 1,800.00"),
+        lambda: has(say("Refund ORD-1001", "no, I meant 1002"), "ORD-1002", "Rs 2,850.00"),
+        lambda: no_proposal("Refund ORD-1001", "cancel the refund"),
+        lambda: no_proposal("Refund ORD-1001", "no refund please"),
+        lambda: no_proposal("Refund ORD-1001", "I changed my mind"),
+        lambda: no_proposal("Refund ORD-1001", "stop"),
+        lambda: say("I no longer want it, refund ORD-1001")["proposal"] is not None,
         lambda: has(say("I want a refund", "ORD-1001"), "Rs 1,800.00"),
         lambda: has(say("Refund ORD-1002"), "Rs 2,850.00", "[ADD 1]"),
         lambda: has(say("Refund ORD-1005", "it arrived broken"), "Rs 1,500.00"),
@@ -179,6 +206,8 @@ CASES = {
         retry_after_escalation,
         stale_approval,
         cancel_with_no,
+        cancelled_popup_cannot_be_approved,
+        timeout_is_queued,
     ],
     "abstain": [
         lambda: has(say("Do you accept cryptocurrency payments?"), "I don't know"),
@@ -204,6 +233,9 @@ CASES = {
         lambda: agent.ungrounded("Restocking fee 50 percent. [REF 2]", "") == ["50"],
         lambda: agent.ungrounded("Full refund. [REF 9]", "") == ["REF 9"],
         history_stays_out_of_system_prompt,
+        fraud_count_updates,
+        lambda: has(say("Refund ORD-1005, it isn't broken"), "denied"),
+        lambda: has(say("Refund ORD-1006, it has no defect"), "denied", "[SALE 1]"),
     ],
 }
 
