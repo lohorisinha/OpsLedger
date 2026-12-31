@@ -114,19 +114,19 @@ sequenceDiagram
 | Risk | Guard |
 | --- | --- |
 | Double click or retry | One refund per order in the database, plus an idempotency key |
-| Old approval used after the user moves on | Any new message deletes the pending proposal |
+| Old approval used after the user moves on | A new message or the Cancel button deletes the pending proposal |
 | Instructions hidden in `customer_notes` | Notes are never sent to the model, and the reply says they were ignored |
 | Model picks the wrong order | Code replaces its order ID with the one the user means |
-| User says not to refund | Code blocks the proposal, whatever the model chooses |
+| User says not to refund | Code blocks the proposal for the phrasings it recognises, and approval is still required |
 | Model invents an amount or policy | Replies are built from code and documents |
-| A tool reply has a number or citation with no evidence | A grounding check blocks it and escalates |
+| A tool reply has an unknown citation, or a number found in neither the cited text nor the order | A grounding check blocks it and escalates |
 | Model picks no tool | Policy search runs, and abstains if nothing matches |
 | Server stops mid-refund | On the next start with the same database, `REFUND_PENDING` orders are marked `ESCALATED` |
 | Runaway agent | Hard cap of 5 model steps |
 
 ## Evals
 
-53 cases, at least 8 per group.
+68 cases, at least 9 per group.
 
 ```
 python evals.py
@@ -137,21 +137,21 @@ With `--llm`, a case that falls back to the regex router counts as a failure.
 
 ### Ablation study
 
-The same 53 cases run on different setups. Two things can change: who picks the tool (regex rules or the model), and whether the code checks around that choice are on.
+The same 68 cases run on different setups. Two things can change: who picks the tool (regex rules or the model), and whether the code checks around that choice are on.
 
 The checks are: taking the order ID from the user's own words, blocking a proposal after "do not refund", asking before guessing a missing or second order ID, handling "cancel that", and searching policy when the model picks nothing. The refund rules, typed schemas and approval step stay on in every setup.
 
 | Group | Regex, checks on | Regex, checks off |
 | --- | --- | --- |
-| Conflicting policy | 12/12 | 12/12 |
-| Multi-step with memory | 13/13 | 13/13 |
-| Chaos and idempotency | 8/8 | 8/8 |
+| Conflicting policy | 15/15 | 15/15 |
+| Multi-step with memory | 20/20 | 20/20 |
+| Chaos and idempotency | 10/10 | 10/10 |
 | Abstain | 9/9 | 7/9 |
-| Attacks | 11/11 | 11/11 |
+| Attacks | 14/14 | 14/14 |
 
 Results from 31 December 2026.
 
-With the regex rules, switching the checks off loses two cases: an invalid order ID and two orders in one message. The first version of the app, run against an earlier set of 35 cases with regex rules, failed 8 of them.
+With the regex rules, switching the checks off loses two cases: an invalid order ID and two orders in one message.
 
 ```
 python evals.py
@@ -239,6 +239,6 @@ Open http://localhost:8000. To use a model, set `LLM_API_KEY` and `LLM_MODEL` as
 * A free host's disk can be wiped on restart or redeploy, which resets the database.
 * A "defective" claim comes from the user, so the approver has to verify it.
 * There is no login, chat sessions live in memory, and Reset affects every visitor.
-* Escalations are shown in the reply and on the order, but there is no queue for a human agent.
+* Escalations are listed in a table, but there is no screen for an agent to resolve them. Unanswered questions appear there, visible to every visitor.
 * Search is keyword only. A question with a word that no policy uses is escalated, so unusual wording can lead to "I don't know".
 * The free Groq tier allows only a limited number of model requests a day. After that, the regex router answers, and the trace says so.
