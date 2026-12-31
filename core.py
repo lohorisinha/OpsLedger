@@ -16,9 +16,10 @@ drop table if exists orders;
 drop table if exists shipments;
 drop table if exists refunds;
 drop table if exists proposals;
+drop table if exists escalations;
 
 create table accounts(
-    id text primary key, name text, tier text, region text, past_refunds int
+    id text primary key, name text, tier text, region text
 );
 create table orders(
     id text primary key, account_id text, paise int, placed text, delivered text,
@@ -27,14 +28,17 @@ create table orders(
 create table shipments(order_id text primary key, status text);
 create table refunds(order_id text primary key, paise int, idem_key text unique, created text);
 create table proposals(id text primary key, order_id text, paise int, defective int);
+create table escalations(
+    order_id text, reason text, created text, unique(order_id, reason)
+);
 """
 
 ACCOUNTS = [
-    ("A1", "Asha", "Standard", "IN", 0),
-    ("A2", "Bilal", "Gold", "IN", 0),
-    ("A3", "Chen", "Enterprise", "IN", 0),
-    ("A4", "Dana", "Standard", "EU", 0),
-    ("A5", "Esha", "Standard", "IN", 0),
+    ("A1", "Asha", "Standard", "IN"),
+    ("A2", "Bilal", "Gold", "IN"),
+    ("A3", "Chen", "Enterprise", "IN"),
+    ("A4", "Dana", "Standard", "EU"),
+    ("A5", "Esha", "Standard", "IN"),
 ]
 
 NAMED_ORDERS = [
@@ -92,7 +96,7 @@ def seed():
         connection = db()
         try:
             connection.executescript(SCHEMA)
-            connection.executemany("insert into accounts values(?,?,?,?,?)", ACCOUNTS)
+            connection.executemany("insert into accounts values(?,?,?,?)", ACCOUNTS)
             for order_id, account, paise, age, final_sale, note in NAMED_ORDERS + filler:
                 delivered = TODAY - timedelta(days=age)
                 placed = delivered - timedelta(days=4)
@@ -112,25 +116,28 @@ def seed():
                 connection.execute("insert into shipments values(?,?)", (order_id, "DELIVERED"))
             for order_id in REFUNDED_ORDERS:
                 connection.execute(
-                    "insert into refunds select id, paise, ?, ? from orders where id=?",
-                    ("refund:" + order_id, "2026-11-01", order_id),
+                    "insert into refunds select id, paise, ?, date(delivered, '+3 days') "
+                    "from orders where id=?",
+                    ("refund:" + order_id, order_id),
                 )
                 connection.execute("update orders set status='REFUNDED' where id=?", (order_id,))
-            connection.execute(
-                "update accounts set past_refunds=(select count(*) from refunds r "
-                "join orders o on o.id=r.order_id where o.account_id=accounts.id)"
-            )
         finally:
             connection.close()
 
 
 def order(order_id):
     rows = q(
-        "select o.*, a.tier, a.region, a.past_refunds from orders o "
+        "select o.*, a.tier, a.region, (select count(*) from refunds r "
+        "join orders x on x.id=r.order_id where x.account_id=a.id) past_refunds from orders o "
         "join accounts a on a.id=o.account_id where o.id=?",
         order_id,
     )
     return rows[0] if rows else None
+
+
+def escalate(order_id, reason):
+    """Queue a case for a human. The same case is only queued once."""
+    q("insert or ignore into escalations values(?,?,?)", order_id, reason, str(TODAY))
 
 
 def evaluate(o, defective):
@@ -191,6 +198,9 @@ SECTIONS = sections()
 
 def words(text):
     text = re.sub(r"money back", "refund", text, flags=re.I)
+    text = re.sub(r"\b(refunds?|returns?) work\b", r"\1", text, flags=re.I)
+    text = re.sub(r"\bwho (approves?)\b", r"\1", text, flags=re.I)
+    text = re.sub(r"\bwill (i|we) pay\b", "pay", text, flags=re.I)
     if re.search(r"refund|return", text, re.I):
         text = re.sub(r"how (long|many days)", "window", text, flags=re.I)
     plain = re.sub(r"\b\w+n['\u2019]t\b|['\u2019](s|re|ve|ll|d|m)\b", " ", text.lower())
@@ -218,6 +228,9 @@ def ranked(query):
         ),
         key=lambda row: (-row[0], -row[1], row[2]),
     )
+    # A one-word topic that names a heading should not drag in passing mentions.
+    if len(wanted) == 1 and scored and scored[0][1]:
+        scored = [row for row in scored if row[1]]
     return [(key, round(score, 2)) for score, _, key in scored[:3] if score >= 0.34]
 
 
