@@ -109,6 +109,10 @@
         <h2>Refunds</h2>
         <div class="scroll"><table id="refunds"></table></div>
       </div>
+      <div class="card">
+        <h2>Escalations</h2>
+        <div class="scroll"><table id="escalations"></table></div>
+      </div>
     </section>
   </main>
 
@@ -144,6 +148,7 @@
       order_id: "Order",
       idem_key: "Idempotency key",
       created: "Date",
+      reason: "Reason",
     };
     const TAGS = {
       REFUNDED: "tag-ok",
@@ -233,6 +238,7 @@
       const state = await response.json();
       drawTable("orders", state.orders);
       drawTable("refunds", state.refunds);
+      drawTable("escalations", state.escalations);
     }
 
     function setBusy(busy) {
@@ -248,6 +254,7 @@
         const data = await post("/chat", { session, message: text });
         addMessage(data.reply);
         addTrace(data.trace, describe(data));
+        await refresh();
         if (data.proposal) {
           proposal = data.proposal;
           $("question").textContent =
@@ -277,6 +284,16 @@
       setBusy(false);
     }
 
+    async function cancel() {
+      $("dialog").close();
+      try {
+        const data = await post("/cancel", { proposal_id: proposal.id });
+        addMessage(data.reply);
+      } catch (error) {
+        addMessage("Cancel failed. Send any message to discard the request.");
+      }
+    }
+
     async function reset() {
       $("reset-dialog").close();
       await post("/reset");
@@ -301,10 +318,8 @@
       send($("message").value.trim());
     };
     $("approve").onclick = approve;
-    $("cancel").onclick = () => {
-      $("dialog").close();
-      addMessage("Cancelled. Nothing was changed.");
-    };
+    $("cancel").onclick = cancel;
+    $("dialog").oncancel = cancel; // Esc key
     $("reset").onclick = () => $("reset-dialog").showModal();
     $("reset-yes").onclick = reset;
     $("reset-no").onclick = () => $("reset-dialog").close();
