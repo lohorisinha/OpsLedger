@@ -241,4 +241,4 @@ Open http://localhost:8000. To use a model, set `LLM_API_KEY` and `LLM_MODEL` as
 * There is no login, chat sessions live in memory, and Reset affects every visitor.
 * Escalations are shown in the reply and on the order, but there is no queue for a human agent.
 * Search is keyword only. A question with a word that no policy uses is escalated, so unusual wording can lead to "I don't know".
-* The free Groq tier allows a limited number of model requests a day. After that, the regex router answers, and the trace says so.
+* The free Groq tier allows only a limited number of model requests a day. After that, the regex router answers, and the trace says so.
