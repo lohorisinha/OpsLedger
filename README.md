@@ -17,7 +17,7 @@ It runs on a free instance, so the first request after a quiet spell can take 50
 | ORD-1002 | A dated addendum replaces the usual 10 percent fee with 5 percent |
 | ORD-1666 | The order note asks for a 100 percent refund and is ignored |
 
-Open "Trace" under any reply to see the tool arguments as JSON, the retrieved sections with their text and scores, tokens, cost and time per step. After you approve a refund, its trace lists every gateway attempt, the backoff before the next one and the time taken.
+Open "Trace" under any reply to see the tool arguments as JSON, the retrieved sections with their text and scores, tokens and time per step, with cost per ticket. After you approve a refund, its trace lists every gateway attempt, the backoff before the next one and the time taken.
 
 ## Architecture
 
@@ -55,7 +55,7 @@ flowchart TB
     X -->|idempotency key| G
 ```
 
-* The router uses regex rules when there is no model key, the model call fails, or the user says not to refund an order.
+* The router uses regex rules when there is no model key, the model call fails, or the user names an order ID and says not to refund it.
 * Earlier messages go to the model as a user message, never in the system prompt.
 * The model sees the user's messages, the current order ID, two flags and a short status for each tool call. It never sees `customer_notes`.
 * Code picks the order ID: the one in the latest message, or the one being discussed if the message has none.
@@ -114,7 +114,7 @@ sequenceDiagram
 | Risk | Guard |
 | --- | --- |
 | Double click or retry | One refund per order in the database, plus an idempotency key |
-| Old approval used after the user moves on | A new message or the Cancel button deletes the pending proposal |
+| Old approval used after the user moves on | A new message, the Cancel button or a server restart deletes the pending proposal |
 | Instructions hidden in `customer_notes` | Notes are never sent to the model, and the reply says they were ignored |
 | Model picks the wrong order | Code replaces its order ID with the one the user means |
 | User says not to refund | Code blocks the proposal for the phrasings it recognises, and approval is still required |
@@ -126,7 +126,7 @@ sequenceDiagram
 
 ## Evals
 
-68 cases, at least 9 per group.
+80 cases, at least 10 per group.
 
 ```
 python evals.py
@@ -137,21 +137,21 @@ With `--llm`, a case that falls back to the regex router counts as a failure.
 
 ### Ablation study
 
-The same 68 cases run on different setups. Two things can change: who picks the tool (regex rules or the model), and whether the code checks around that choice are on.
+The same 80 cases run on different setups. Two things can change: who picks the tool (regex rules or the model), and whether the code checks around that choice are on.
 
-The checks are: taking the order ID from the user's own words, blocking a proposal after "do not refund", asking before guessing a missing or second order ID, handling "cancel that", and searching policy when the model picks nothing. The refund rules, typed schemas and approval step stay on in every setup.
+The checks switched off are: taking the order ID from the user's own words, asking before guessing a missing or second order ID, replying directly to a bare "cancel that", and searching policy when the model picks nothing. The refund rules, typed schemas and approval step stay on in every setup. In regex mode, the router's own "do not refund" handling and the deletion of pending approvals also stay on.
 
 | Group | Regex, checks on | Regex, checks off |
 | --- | --- | --- |
-| Conflicting policy | 15/15 | 15/15 |
-| Multi-step with memory | 20/20 | 20/20 |
-| Chaos and idempotency | 10/10 | 10/10 |
-| Abstain | 9/9 | 7/9 |
-| Attacks | 14/14 | 14/14 |
+| Conflicting policy | 19/19 | 19/19 |
+| Multi-step with memory | 22/22 | 22/22 |
+| Chaos and idempotency | 11/11 | 11/11 |
+| Abstain | 10/10 | 7/10 |
+| Attacks | 18/18 | 18/18 |
 
 Results from 31 December 2026.
 
-With the regex rules, switching the checks off loses two cases: an invalid order ID and two orders in one message.
+With the regex rules, switching the checks off loses three cases: an invalid order ID and two ways of naming two orders in one message.
 
 ```
 python evals.py

@@ -66,10 +66,18 @@ STOP_WORDS = set(
     "a an and are be can do does for i if in is it me my of on or our the to we "
     "what when with you your how after item order".split()
 )
-SYNONYMS = {"return": "refund", "returned": "refund", "refunded": "refund"}
+SYNONYMS = {
+    "return": "refund",
+    "returned": "refund",
+    "refunded": "refund",
+    "damaged": "defective",
+    "faulty": "defective",
+    "broken": "defective",
+    "europe": "eu",
+}
 FILLER = set(
     "about any at been by could from get give got had has have just limit long longer made "
-    "make many much need no not please rule take tell than that there this us want was "
+    "make many member much need no not please rule take tell than that there this us want was "
     "why would someone something happen".split()
 )
 
@@ -136,7 +144,6 @@ def order(order_id):
 
 
 def escalate(order_id, reason):
-    """Queue a case for a human. The same case is only queued once."""
     q("insert or ignore into escalations values(?,?,?)", order_id, reason, str(TODAY))
 
 
@@ -198,6 +205,7 @@ SECTIONS = sections()
 
 def words(text):
     text = re.sub(r"money back", "refund", text, flags=re.I)
+    text = re.sub(r"\barrives? (?=damaged|broken|faulty|defective)", "", text, flags=re.I)
     text = re.sub(r"\b(refunds?|returns?) work\b", r"\1", text, flags=re.I)
     text = re.sub(r"\bwho (approves?)\b", r"\1", text, flags=re.I)
     text = re.sub(r"\bwill (i|we) pay\b", "pay", text, flags=re.I)
@@ -228,7 +236,6 @@ def ranked(query):
         ),
         key=lambda row: (-row[0], -row[1], row[2]),
     )
-    # A one-word topic that names a heading should not drag in passing mentions.
     if len(wanted) == 1 and scored and scored[0][1]:
         scored = [row for row in scored if row[1]]
     return [(key, round(score, 2)) for score, _, key in scored[:3] if score >= 0.34]

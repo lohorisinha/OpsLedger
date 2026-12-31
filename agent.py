@@ -20,11 +20,16 @@ HOLD_PATTERN = re.compile(
     r"|no longer want (a |the |my )?refund|changed my mind(?!.*\b(refund|return))"
     r"|leave it\b|^(stop|wait)( no)?[.! ]*$"
     r"|\b(don'?t|do not|stop)\b[^.?!,]{0,30}\b(refund|return|process|proceed)"
+    r"|\b(don'?t|do not) (issue|pay|send)\b"
+    r"|\b(should|must)( not|n't) be (refunded|returned)"
     r"|\b(don'?t|do not)[.! ]*$"
 )
-DEFECT_PATTERN = re.compile(r"defect|broken|damaged|faulty|not working|stopped working")
+DEFECT_PATTERN = re.compile(r"\b(defect|broken|damaged|faulty)|not working|stopped working")
+RETRACT_PATTERN = re.compile(
+    r"\bworks? (fine|now|ok)|\b(it'?s|it is) (actually )?(fine|ok|okay)\b|\bi was wrong\b"
+)
 NOT_DEFECT_PATTERN = re.compile(
-    r"(\bnot|\bno|\bnever|\bnothing|\bwithout|n't)\b[^.?!,]{0,20}?(defect|broken|damaged|faulty)"
+    r"(\bnot|\bno|\bnever|\bnothing|\bwithout|n't)\b[^.?!,]{0,30}?(defect|broken|damaged|faulty)"
 )
 QUESTION_PATTERN = re.compile(r"(can|could|is|are|will|do|does|what|how|why|when|who)\b")
 OWN_ORDER_PATTERN = re.compile(
@@ -34,9 +39,11 @@ CANCEL_PATTERN = re.compile(r"(please )?(no( thanks| thank you)?|cancel( that| i
 CITE_PATTERN = re.compile(r"\[([A-Z]+ \d+)\]")
 NUMBER_PATTERN = re.compile(r"\d+(?:,\d+)*(?:\.\d+)?")
 GREETING_PATTERN = re.compile(r"(hi|hello|hey|thanks|thank you)( there)?[.! ]*")
-# A bare "1001", or "I meant 1002", is read as an order ID.
 SHORT_ID_PATTERN = re.compile(
-    r"^\s*(\d{4})[.! ]*$|(?:(?<=meant )|(?<=make it ))(\d{4})\b", re.I
+    r"^\s*(\d{4})[.! ]*$|(?:(?<=meant )|(?<=make it )|(?<=actually ))(\d{4})\b", re.I
+)
+SECOND_ID_PATTERN = re.compile(
+    r"(\bord(?:er)?[- ]?#?\d{4}\s*(?:and|&|or|,)\s*)(\d{4})\b", re.I
 )
 NEED_ORDER = "Which order is this about? Send an ID like ORD-1001."
 SYSTEM = (
@@ -232,12 +239,17 @@ def rules_route(message, s):
     refund = bool(re.search(r"refund|money back|return", low))
     status = bool(re.search(r"\b(status|track|tracking|where)\b", low))
     question = bool(QUESTION_PATTERN.match(low)) or low.rstrip().endswith("?")
-    general = low.startswith(("how long", "how many"))
+    general = low.startswith(("how long", "how many", "what if"))
     policy = not order_id and question and (general or not OWN_ORDER_PATTERN.search(low))
     asking_if_defective = re.match(r"(is|was|are|does|would|if)\b", low)
 
-    if not policy and not asking_if_defective and DEFECT_PATTERN.search(low):
-        s["defective"] = not NOT_DEFECT_PATTERN.search(low)
+    if not policy and not asking_if_defective:
+        claimed = max((m.start() for m in DEFECT_PATTERN.finditer(low)), default=-1)
+        retracted = max((m.start() for m in RETRACT_PATTERN.finditer(low)), default=-1)
+        if retracted > claimed:
+            s["defective"] = False
+        elif claimed >= 0:
+            s["defective"] = not NOT_DEFECT_PATTERN.search(low)
     if refund and not policy:
         s["wants"] = True
     if HOLD_PATTERN.search(low):
@@ -396,6 +408,7 @@ def chat(session_id, message):
     s = sessions.setdefault(session_id, {"history": [], "seen": set()})
     s["history"].append(message)
     message = SHORT_ID_PATTERN.sub(lambda m: f"ORD-{m[1] or m[2]}", message)
+    message = SECOND_ID_PATTERN.sub(r"\1ORD-\2", message)
     ids = order_ids(message)
     s["seen"].update(ids)
     s["hold"] = bool(HOLD_PATTERN.search(message.lower().replace("\u2019", "'")))
