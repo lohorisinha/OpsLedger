@@ -8,6 +8,10 @@ The model only chooses which tool to call. Python applies the rules, does the mo
 
 It runs on a free instance, so the first request after a quiet spell can take 50 seconds or more.
 
+## Demo
+
+https://github.com/user-attachments/assets/f8a7c441-4488-4f1f-af71-3d7431920a0a
+
 ## Try these
 
 | Scenario | What happens |
