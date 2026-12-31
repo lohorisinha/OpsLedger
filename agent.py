@@ -16,11 +16,16 @@ ORDER_PATTERN = re.compile(r"\bord(?:er)?[- ]?#?(\d{4})(?!\d)", re.I)
 LOOSE_ORDER_PATTERN = re.compile(r"\bord[- ]?\d+", re.I)
 HOLD_PATTERN = re.compile(
     r"cancel (that|it)|never ?mind|(just|only) check|hold off"
+    r"|\b(cancel|forget|drop) (the |my |that )?refund|\bno (more )?refund\b"
+    r"|no longer want (a |the |my )?refund|changed my mind(?!.*\b(refund|return))"
+    r"|leave it\b|^(stop|wait)( no)?[.! ]*$"
     r"|\b(don'?t|do not|stop)\b[^.?!,]{0,30}\b(refund|return|process|proceed)"
     r"|\b(don'?t|do not)[.! ]*$"
 )
 DEFECT_PATTERN = re.compile(r"defect|broken|damaged|faulty|not working|stopped working")
-NOT_DEFECT_PATTERN = re.compile(r"not (defective|broken|damaged|faulty)")
+NOT_DEFECT_PATTERN = re.compile(
+    r"(\bnot|\bno|\bnever|\bnothing|\bwithout|n't)\b[^.?!,]{0,20}?(defect|broken|damaged|faulty)"
+)
 QUESTION_PATTERN = re.compile(r"(can|could|is|are|will|do|does|what|how|why|when|who)\b")
 OWN_ORDER_PATTERN = re.compile(
     r"\b(my|this|that) (order|parcel|item|purchase)\b|\brefund (me|it)\b|money back"
@@ -29,6 +34,10 @@ CANCEL_PATTERN = re.compile(r"(please )?(no( thanks| thank you)?|cancel( that| i
 CITE_PATTERN = re.compile(r"\[([A-Z]+ \d+)\]")
 NUMBER_PATTERN = re.compile(r"\d+(?:,\d+)*(?:\.\d+)?")
 GREETING_PATTERN = re.compile(r"(hi|hello|hey|thanks|thank you)( there)?[.! ]*")
+# A bare "1001", or "I meant 1002", is read as an order ID.
+SHORT_ID_PATTERN = re.compile(
+    r"^\s*(\d{4})[.! ]*$|(?:(?<=meant )|(?<=make it ))(\d{4})\b", re.I
+)
 NEED_ORDER = "Which order is this about? Send an ID like ORD-1001."
 SYSTEM = (
     "You route e-commerce support tickets by calling tools. Never answer in prose and never "
@@ -66,6 +75,10 @@ class CheckEligibility(Strict):
 class ExecuteRefund(Strict):
     proposal_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     chaos: bool = False
+
+
+class CancelRefund(Strict):
+    proposal_id: str = Field(pattern=r"^[0-9a-f]{32}$")
 
 
 class Temporary(Exception):
@@ -140,6 +153,7 @@ def run_tool(name, args, s):
     if name == "search_policy":
         hits = core.search(args.query)
         if not hits:
+            core.escalate("", f"Not covered by policy: {args.query[:80]}")
             return (
                 "I don't know. The policy documents do not cover this, "
                 "so I am escalating it to a human [SUP 1].",
@@ -162,6 +176,8 @@ def run_tool(name, args, s):
         )
 
     result = core.evaluate(o, args.defective)
+    if result["status"] == "escalate" and o["status"] == "DELIVERED":
+        core.escalate(o["id"], result["why"])
     text = (
         f"{o['id']} ({o['tier']}, delivered {result['age']} days ago): "
         f"{result['status']}. {result['why']} {cite(result['cites'])}"
@@ -202,6 +218,7 @@ def call_tool(name, args, s, trace):
     step["grounding"] = {"passed": not unmatched, "unmatched": unmatched}
     if unmatched:
         drop_proposal(s)
+        core.escalate(getattr(args, "order_id", ""), "Grounding check failed")
         text = "I could not verify that answer against the evidence, so I am escalating it [SUP 1]."
     step["ms"] = elapsed_ms(start)
     trace.append(step)
@@ -331,6 +348,7 @@ def llm_route(message, s, trace):
             return outputs
 
     trace.append({"tool": "cap", "status": "escalate"})
+    core.escalate(s["target"] or "", "Agent step limit reached")
     outputs.append("Step limit reached, escalating to a human [SUP 1].")
     return outputs
 
@@ -339,6 +357,11 @@ def drop_proposal(s):
     proposal = s.pop("proposal", None)
     if proposal:
         core.q("delete from proposals where id=?", proposal["id"])
+
+
+def cancel_refund(proposal_id):
+    core.q("delete from proposals where id=?", proposal_id)
+    return {"reply": "Cancelled. Nothing was changed."}
 
 
 def direct_reply(message, ids, s):
@@ -372,6 +395,7 @@ def chat(session_id, message):
     start = time.perf_counter()
     s = sessions.setdefault(session_id, {"history": [], "seen": set()})
     s["history"].append(message)
+    message = SHORT_ID_PATTERN.sub(lambda m: f"ORD-{m[1] or m[2]}", message)
     ids = order_ids(message)
     s["seen"].update(ids)
     s["hold"] = bool(HOLD_PATTERN.search(message.lower().replace("\u2019", "'")))
@@ -497,6 +521,7 @@ def refund(proposal_id, chaos, step):
             )
 
         core.q("update orders set status='ESCALATED' where id=?", order_id)
+        core.escalate(order_id, "Shipment cancelled, refund not confirmed")
         return result(
             "escalated",
             f"{order_id}: shipment was cancelled but the refund is NOT confirmed. "
