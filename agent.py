@@ -19,19 +19,37 @@ HOLD_PATTERN = re.compile(
     r"|\b(cancel|forget|drop) (the |my |that )?refund|\bno (more )?refund\b"
     r"|no longer want (a |the |my )?refund|changed my mind(?!.*\b(refund|return))"
     r"|leave it\b|^(stop|wait)( no)?[.! ]*$"
-    r"|\b(don'?t|do not|stop)\b[^.?!,]{0,30}\b(refund|return|process|proceed)"
+    r"|\b(don'?t|do not|stop)\b(?:(?!\b(delay|wait|hesitate))[^.?!,]){0,30}\b(refund|return|process|proceed)"
     r"|\b(don'?t|do not) (issue|pay|send)\b"
     r"|\b(should|must)( not|n't) be (refunded|returned)"
     r"|\b(don'?t|do not)[.! ]*$"
 )
-DEFECT_PATTERN = re.compile(r"\b(defect|broken|damaged|faulty)|not working|stopped working")
+ABANDON_PATTERN = re.compile(
+    r"\bkeep(ing)? (it|them|the (item|order|product|parcel))\b|\babort\b|\bnot any ?more\b"
+    r"|\bexchange\b[^.?!]*\binstead\b|\binstead\b[^.?!]*\bexchange\b"
+)
+MUST_GO_PATTERN = re.compile(r"(n't|\bnot|\bcannot|\bno longer|\bwhy should i)\b[^.?!,]{0,20}\bkeep")
+ASKED_DONE_PATTERN = re.compile(r"(has|have|was|is|did)\b[^.?!]*\brefunded\b")
+ASKED_CAN_PATTERN = re.compile(
+    r"(can|could|may|will|would) (ord-\d{4}|it|this order|that order|the order) be (refunded|returned)"
+    r"|(is|was)\b[^.?!]*\b(eligible|refundable)\b"
+)
+OTHER_PATTERN = re.compile(r"\b(other|another) (order|one)\b")
+BOX_PATTERN = re.compile(
+    r"\b(box|packaging|wrapper)( (was|is|got|came|arrived))? (damaged|broken|cracked|torn)\b"
+)
+DEFECT_PATTERN = re.compile(
+    r"\b(defect|broken|damaged|faulty|cracked)|\bdead on arrival\b|not working|stopped working"
+    r"|(doesn't|does not) work\b(?! for)|(won't|will not|doesn't) (turn|switch) on\b"
+)
 RETRACT_PATTERN = re.compile(
     r"\bworks? (fine|now|ok)|\b(it'?s|it is) (actually )?(fine|ok|okay)\b|\bi was wrong\b"
+    r"|\b(item|product|phone|device) (itself )?(is|was) (fine|ok|okay|working)\b"
 )
 NOT_DEFECT_PATTERN = re.compile(
-    r"(\bnot|\bno|\bnever|\bnothing|\bwithout|n't)\b[^.?!,]{0,30}?(defect|broken|damaged|faulty)"
+    r"(\bnot|\bno|\bnever|\bnothing|\bwithout|n't)\b[^.?!,]{0,30}?(defect|broken|damaged|faulty|cracked|dead)"
 )
-QUESTION_PATTERN = re.compile(r"(can|could|is|are|will|do|does|what|how|why|when|who)\b")
+QUESTION_PATTERN = re.compile(r"(can|could|is|are|will|do|does|what|what's|whats|how|why|when|who|which)\b")
 OWN_ORDER_PATTERN = re.compile(
     r"\b(my|this|that) (order|parcel|item|purchase)\b|\brefund (me|it)\b|money back"
 )
@@ -45,6 +63,8 @@ SHORT_ID_PATTERN = re.compile(
 SECOND_ID_PATTERN = re.compile(
     r"(\bord(?:er)?[- ]?#?\d{4}\s*(?:and|&|or|,)\s*)(\d{4})\b", re.I
 )
+HASH_ID_PATTERN = re.compile(r"(?:\border (?:number|no\.?) ?|(?<![\w-])#)(\d{4})\b", re.I)
+BARE_PAIR_PATTERN = re.compile(r"\b(refund|return) (\d{4})\s*(?:and|&|or|,)\s*(\d{4})\b", re.I)
 NEED_ORDER = "Which order is this about? Send an ID like ORD-1001."
 SYSTEM = (
     "You route e-commerce support tickets by calling tools. Never answer in prose and never "
@@ -117,6 +137,18 @@ def elapsed_ms(start):
 
 def held(s):
     return guards and s["hold"]
+
+
+def abandons(low):
+    return bool(ABANDON_PATTERN.search(low)) and not MUST_GO_PATTERN.search(low)
+
+
+def only_asking(low):
+    return bool(ASKED_DONE_PATTERN.match(low) or ASKED_CAN_PATTERN.match(low))
+
+
+def blocks_refund(low):
+    return bool(HOLD_PATTERN.search(low)) or abandons(low) or only_asking(low)
 
 
 def retrieved(query):
@@ -238,21 +270,24 @@ def rules_route(message, s):
     low = message.lower().replace("\u2019", "'")
     refund = bool(re.search(r"refund|money back|return", low))
     status = bool(re.search(r"\b(status|track|tracking|where)\b", low))
+    status = status or bool(ASKED_DONE_PATTERN.match(low))
     question = bool(QUESTION_PATTERN.match(low)) or low.rstrip().endswith("?")
     general = low.startswith(("how long", "how many", "what if"))
     policy = not order_id and question and (general or not OWN_ORDER_PATTERN.search(low))
+    policy = policy or (not order_id and bool(re.search(r"\b(refund|return) policy\b", low)))
     asking_if_defective = re.match(r"(is|was|are|does|would|if)\b", low)
 
     if not policy and not asking_if_defective:
-        claimed = max((m.start() for m in DEFECT_PATTERN.finditer(low)), default=-1)
-        retracted = max((m.start() for m in RETRACT_PATTERN.finditer(low)), default=-1)
+        item = BOX_PATTERN.sub(" ", low)
+        claimed = max((m.start() for m in DEFECT_PATTERN.finditer(item)), default=-1)
+        retracted = max((m.start() for m in RETRACT_PATTERN.finditer(item)), default=-1)
         if retracted > claimed:
             s["defective"] = False
         elif claimed >= 0:
-            s["defective"] = not NOT_DEFECT_PATTERN.search(low)
+            s["defective"] = not NOT_DEFECT_PATTERN.search(item)
     if refund and not policy:
         s["wants"] = True
-    if HOLD_PATTERN.search(low):
+    if blocks_refund(low):
         s["wants"] = False
 
     if status and not order_id and not s.get("order_id") and OWN_ORDER_PATTERN.search(low):
@@ -382,7 +417,9 @@ def direct_reply(message, ids, s):
         return f"I handle one order at a time. Which one first: {' or '.join(ids)}?"
     if not ids and LOOSE_ORDER_PATTERN.search(low):
         return "That is not a valid order ID. IDs look like ORD-1001."
-    if CANCEL_PATTERN.fullmatch(low):
+    if not ids and OTHER_PATTERN.search(low):
+        return "Which order do you mean? Send its ID, like ORD-1001."
+    if CANCEL_PATTERN.fullmatch(low) or (not ids and abandons(low)):
         s["wants"] = False
         return "Cancelled. Nothing was changed."
     if GREETING_PATTERN.fullmatch(low):
@@ -407,11 +444,13 @@ def chat(session_id, message):
     start = time.perf_counter()
     s = sessions.setdefault(session_id, {"history": [], "seen": set()})
     s["history"].append(message)
+    message = HASH_ID_PATTERN.sub(r"ORD-\1", message)
+    message = BARE_PAIR_PATTERN.sub(r"\1 ORD-\2 and ORD-\3", message)
     message = SHORT_ID_PATTERN.sub(lambda m: f"ORD-{m[1] or m[2]}", message)
     message = SECOND_ID_PATTERN.sub(r"\1ORD-\2", message)
     ids = order_ids(message)
     s["seen"].update(ids)
-    s["hold"] = bool(HOLD_PATTERN.search(message.lower().replace("\u2019", "'")))
+    s["hold"] = blocks_refund(message.lower().strip().replace("\u2019", "'"))
     if ids and s.get("order_id") not in (None, ids[0]):
         s["defective"] = False
     s["target"] = ids[0] if ids else s.get("order_id")
@@ -445,7 +484,7 @@ def chat(session_id, message):
         ]
 
     return {
-        "reply": "\n\n".join(outputs) or NEED_ORDER,
+        "reply": "\n\n".join(dict.fromkeys(outputs)) or NEED_ORDER,
         "proposal": s.get("proposal"),
         "mode": mode,
         "trace": trace,

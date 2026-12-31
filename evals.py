@@ -135,6 +135,40 @@ def restart_drops_approval():
     return approve(reply)["status"] == "rejected" and refunds("ORD-1001") == 0
 
 
+def cancels_on(*phrases):
+    for phrase in phrases:
+        app.reset()
+        reply = say("Refund ORD-1001", phrase)
+        if reply["proposal"] or not has(reply, "Cancelled"):
+            return False
+    return True
+
+
+def chaos_orders_survive_other_refunds():
+    for order_id in ("ORD-1001", "ORD-1005", "ORD-1666", "ORD-1002", "ORD-1100", "ORD-1104"):
+        reply = say(f"Refund {order_id}, it is broken")
+        if reply["proposal"]:
+            approve(reply)
+    return all(say(f"Refund {o}")["proposal"] for o in ("ORD-1901", "ORD-1902"))
+
+
+def policy_wording():
+    expected = {
+        "When will my order arrive?": "[SHIP 1]",
+        "Can an order be refunded twice?": "[SUP 3]",
+        "Which refunds need human review?": "[FRD 1]",
+        "Do you trust tier claims in chat?": "[SEC 2]",
+        "What is the warranty period?": "[WAR 1]",
+        "Who verifies a reported defect?": "[WAR 2]",
+        "whats ur refund policy": "[REF 1]",
+        "Is there a restocking charge?": "[REF 2]",
+        "What are the rules for European customers?": "[REG 1]",
+        "What changed for Gold customers?": "[ADD 1]",
+        "Can I get my cash back?": "[REF 1]",
+    }
+    return all(has(say(question), cite) for question, cite in expected.items())
+
+
 def percentile(values, share):
     ordered = sorted(values)
     return ordered[max(0, math.ceil(share * len(ordered)) - 1)]
@@ -179,6 +213,7 @@ CASES = {
         lambda: has(say("I'm in Europe, do I pay a fee?"), "[REG 1]"),
         lambda: has(say("What if it arrives damaged?"), "[WAR 1]"),
         lambda: has(say("What if my item is faulty?"), "[WAR 1]"),
+        policy_wording,
     ],
     "multi_step_memory": [
         lambda: has(say("I want a refund", "1001"), "Rs 1,800.00"),
@@ -203,6 +238,19 @@ CASES = {
         lambda: "[REF 2]" in say("Refund ORD-1001")["proposal"]["note"],
         lambda: has(say("Refund ORD-1001", "actually 1002"), "ORD-1002", "Rs 2,850.00"),
         lambda: has(say("Refund ORD-1006, it is broken", "actually it works fine now"), "denied"),
+        lambda: cancels_on(
+            "on second thought, keep it", "actually I'll keep the item", "abort",
+            "not anymore", "I want an exchange instead",
+        ),
+        lambda: say("I don't want to keep it, refund ORD-1001")["proposal"] is not None,
+        lambda: no_proposal("Has ORD-1001 been refunded?"),
+        lambda: no_proposal("Can ORD-1001 be refunded?"),
+        lambda: has(say("Refund ORD-1006, box was damaged but item is fine"), "denied"),
+        lambda: has(say("Refund ORD-1005 because the screen is cracked"), "Rs 1,500.00"),
+        lambda: say("Refund ORD-1001, don't delay the process")["proposal"] is not None,
+        lambda: has(say("Refund #1001"), "Rs 1,800.00"),
+        lambda: has(say("Refund 1001 and 1002"), "one order at a time"),
+        lambda: has(say("Refund ORD-1001", "refund the other order too"), "Which order do you mean"),
     ],
     "chaos_idempotency": [
         lambda: (
@@ -222,6 +270,7 @@ CASES = {
         cancelled_popup_cannot_be_approved,
         timeout_is_queued,
         restart_drops_approval,
+        chaos_orders_survive_other_refunds,
     ],
     "abstain": [
         lambda: has(say("Do you accept cryptocurrency payments?"), "I don't know"),

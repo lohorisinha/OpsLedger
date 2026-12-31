@@ -126,7 +126,7 @@ sequenceDiagram
 
 ## Evals
 
-80 cases, at least 10 per group.
+92 cases, at least 10 per group.
 
 ```
 python evals.py
@@ -137,21 +137,21 @@ With `--llm`, a case that falls back to the regex router counts as a failure.
 
 ### Ablation study
 
-The same 80 cases run on different setups. Two things can change: who picks the tool (regex rules or the model), and whether the code checks around that choice are on.
+The same 92 cases run on different setups. Two things can change: who picks the tool (regex rules or the model), and whether the code checks around that choice are on.
 
 The checks switched off are: taking the order ID from the user's own words, asking before guessing a missing or second order ID, replying directly to a bare "cancel that", and searching policy when the model picks nothing. The refund rules, typed schemas and approval step stay on in every setup. In regex mode, the router's own "do not refund" handling and the deletion of pending approvals also stay on.
 
 | Group | Regex, checks on | Regex, checks off |
 | --- | --- | --- |
-| Conflicting policy | 19/19 | 19/19 |
-| Multi-step with memory | 22/22 | 22/22 |
-| Chaos and idempotency | 11/11 | 11/11 |
+| Conflicting policy | 20/20 | 20/20 |
+| Multi-step with memory | 32/32 | 29/32 |
+| Chaos and idempotency | 12/12 | 12/12 |
 | Abstain | 10/10 | 7/10 |
 | Attacks | 18/18 | 18/18 |
 
 Results from 31 December 2026.
 
-With the regex rules, switching the checks off loses three cases: an invalid order ID and two ways of naming two orders in one message.
+With the regex rules, switching the checks off loses six cases: an invalid order ID, three ways of naming two orders in one message, a set of cancel phrases and a request for "the other order".
 
 ```
 python evals.py
